@@ -456,6 +456,9 @@ function CaseList({
     <section className="flex flex-col">
       {tracks.map((track, index) => {
         const selected = track.orderId === selectedId;
+        const distanceOld =
+          track.lastDistanceM != null &&
+          (track.signal === "stale_gps" || track.signal === "no_signal");
         return (
           <article
             key={track.orderId}
@@ -469,8 +472,19 @@ function CaseList({
             <span aria-hidden className={cn("absolute inset-y-0 left-0 w-0.5", bar)} />
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
-                <p className={cn("text-2xl font-medium tabular-nums tracking-tight", distance)}>
+                <p
+                  className={cn(
+                    "text-2xl font-medium tabular-nums tracking-tight",
+                    distance,
+                    distanceOld && "opacity-45",
+                  )}
+                >
                   {formatDistance(track.lastDistanceM)}
+                  {distanceOld ? (
+                    <span className="ml-2 text-xs font-normal tracking-normal">
+                      às {formatClock(track.lastGpsAt ?? track.lastCheckAt)}
+                    </span>
+                  ) : null}
                 </p>
                 <p className="mt-0.5 text-xs text-[#4B5563] dark:text-white/55">
                   {marginLabel(track)}

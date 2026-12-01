@@ -191,6 +191,7 @@ export async function updateProtectionOrderGeofence(
     lookupStatus?: LookupStatus;
     lastContactAt?: Date;
     lastGpsAt?: Date | null;
+    gpsOffAt?: Date | null;
   },
 ) {
   return prisma.protectionOrder.update({
@@ -216,6 +217,7 @@ export async function updateProtectionOrderGeofence(
         ? { lastContactAt: data.lastContactAt }
         : {}),
       ...(data.lastGpsAt !== undefined ? { lastGpsAt: data.lastGpsAt } : {}),
+      ...(data.gpsOffAt !== undefined ? { gpsOffAt: data.gpsOffAt } : {}),
     },
     include: orderInclude,
   });
@@ -223,12 +225,12 @@ export async function updateProtectionOrderGeofence(
 
 export async function touchProtectionOrderContact(
   id: string,
-  data: { lastContactAt: Date; lastGpsAt?: Date | null },
+  data: { lastContactAt: Date; gpsOffAt?: Date | null },
 ) {
   return prisma.protectionOrder.update({
     where: { id },
     data,
-    select: { id: true, lastContactAt: true, lastGpsAt: true },
+    select: { id: true, lastContactAt: true, lastGpsAt: true, gpsOffAt: true },
   });
 }
 

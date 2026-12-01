@@ -3,6 +3,11 @@ import { heartbeatBodySchema } from "@/modules/proximity";
 import { touchDeviceLastSeen } from "@/repositories/device.repository";
 import { touchProtectionOrderContact } from "@/repositories/protection-order.repository";
 
+/**
+ * Heartbeat não traz coordenada: nunca mexe no lastGpsAt. Vários caminhos do app
+ * enviam ao mesmo tempo, e um ciclo sem fix não pode apagar a posição aceita
+ * por outro. O GPS vence sozinho pelo prazo; só "localização desligada" marca na hora.
+ */
 export async function POST(request: Request) {
   try {
     const device = await requireDeviceAuth(request);
@@ -14,7 +19,7 @@ export async function POST(request: Request) {
     });
     await touchProtectionOrderContact(device.protectionOrderId, {
       lastContactAt: now,
-      lastGpsAt: body.gpsOk ? now : null,
+      ...(body.gpsOff ? { gpsOffAt: now } : {}),
     });
 
     return jsonOk({ ok: true, serverTime: now.toISOString() });

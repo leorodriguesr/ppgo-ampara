@@ -303,6 +303,11 @@ export function CaseMonitor({ orderId }: { orderId: string }) {
   const bar =
     zone === "violation" ? "bg-[#C62828]" : zone === "watch" ? "bg-[#D97706]" : "bg-[#1B2A41]/30 dark:bg-white/25";
   const openAlert = track?.alertId && track.alertId !== closedAlertId ? track.alertId : null;
+  const distanceOld =
+    track != null &&
+    track.lastDistanceM != null &&
+    (track.signal === "stale_gps" || track.signal === "no_signal");
+  const distanceAt = formatClock(track?.lastGpsAt ?? track?.lastCheckAt);
 
   return (
     <div className="relative h-svh w-full overflow-hidden bg-[#E8EAED] dark:bg-[#262626]">
@@ -340,8 +345,17 @@ export function CaseMonitor({ orderId }: { orderId: string }) {
               {formatClock(track.lastCheckAt)}
             </p>
           ) : null}
-          <p className={cn("mt-2 text-4xl font-medium tabular-nums tracking-tight", distanceClass)}>
+          <p
+            className={cn(
+              "mt-2 text-4xl font-medium tabular-nums tracking-tight",
+              distanceClass,
+              distanceOld && "opacity-45",
+            )}
+          >
             {track ? formatDistance(track.lastDistanceM) : "—"}
+            {distanceOld && distanceAt ? (
+              <span className="ml-2 text-sm font-normal tracking-normal">às {distanceAt}</span>
+            ) : null}
           </p>
           <p className="mt-2 text-sm leading-5 text-[#4B5563] dark:text-white/60">
             {track ? reading(track) : "Carregando a ocorrência…"}

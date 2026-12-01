@@ -54,6 +54,7 @@ function applyDeviceApiCors(response: NextResponse, request: NextRequest) {
 export async function middleware(request: NextRequest) {
   if (
     process.env.NODE_ENV !== "production" &&
+    process.env.PROXY_API_TO_HOMO === "true" &&
     request.nextUrl.pathname.startsWith("/api/")
   ) {
     return proxyApiToHomolog(request);

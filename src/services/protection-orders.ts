@@ -382,6 +382,7 @@ export async function listProtectionOrdersService(
           now,
           lastContactAt: order.lastContactAt ?? device?.lastSeenAt ?? null,
           lastGpsAt: order.lastGpsAt,
+          gpsOffAt: order.gpsOffAt,
           expectedSeconds: expectedIntervalSeconds(zone),
           backgroundEnabled: device?.backgroundEnabled ?? null,
         }),

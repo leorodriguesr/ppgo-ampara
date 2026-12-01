@@ -10,6 +10,7 @@ import {
   isVictimFixStale,
   shouldPersistVictimFix,
   stateAfterAbsence,
+  victimFixProblem,
   zoneFromLookup,
 } from "./proximity-policy";
 
@@ -20,6 +21,37 @@ describe("fix da vítima", () => {
     assert.equal(
       isVictimFixStale({ accuracyMeters: 800, recordedAt: now, now }),
       true,
+    );
+  });
+
+  it("diz por que recusou", () => {
+    assert.equal(
+      victimFixProblem({ accuracyMeters: 800, recordedAt: now, now }),
+      "poor_accuracy",
+    );
+    assert.equal(
+      victimFixProblem({
+        accuracyMeters: 20,
+        recordedAt: new Date(now.getTime() - 3 * 60_000),
+        now,
+      }),
+      "old_fix",
+    );
+    assert.equal(
+      victimFixProblem({
+        accuracyMeters: 20,
+        recordedAt: new Date(now.getTime() + 3 * 60_000),
+        now,
+      }),
+      "future_fix",
+    );
+    assert.equal(
+      victimFixProblem({
+        accuracyMeters: 20,
+        recordedAt: new Date(now.getTime() + 30_000),
+        now,
+      }),
+      null,
     );
   });
 
@@ -132,6 +164,34 @@ describe("sinal do aparelho", () => {
       }),
       "no_background",
     );
+  });
+
+  it("marca sem posição na hora quando o aparelho avisa localização desligada", () => {
+    assert.equal(
+      assessDeviceSignal({
+        now,
+        lastContactAt: now,
+        lastGpsAt: now,
+        gpsOffAt: now,
+        expectedSeconds: 30,
+        backgroundEnabled: true,
+      }),
+      "stale_gps",
+    );
+  });
+
+  it("GPS aceito vale só pelo prazo, mesmo sem ninguém apagar", () => {
+    const signal = (gpsAgeMs: number) =>
+      assessDeviceSignal({
+        now,
+        lastContactAt: now,
+        lastGpsAt: new Date(now.getTime() - gpsAgeMs),
+        gpsOffAt: null,
+        expectedSeconds: 30,
+        backgroundEnabled: true,
+      });
+    assert.equal(signal(2 * 60_000), "ok");
+    assert.equal(signal(3 * 60_000 + 1), "stale_gps");
   });
 
   it("mostra pareado só com contato e GPS recentes", () => {

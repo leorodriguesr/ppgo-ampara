@@ -21,19 +21,32 @@ const POOR_ACCURACY_METERS = 500;
 const STALE_GPS_MS = 3 * 60 * 1000;
 const SILENT_FLOOR_MS = 90_000;
 
+export type VictimFixProblem = "poor_accuracy" | "old_fix" | "future_fix";
+
+export function victimFixProblem(input: {
+  accuracyMeters?: number | null;
+  recordedAt?: Date | null;
+  now: Date;
+}): VictimFixProblem | null {
+  if (
+    input.accuracyMeters != null &&
+    input.accuracyMeters > POOR_ACCURACY_METERS
+  ) {
+    return "poor_accuracy";
+  }
+  if (!input.recordedAt) return null;
+  const age = input.now.getTime() - input.recordedAt.getTime();
+  if (age > STALE_FIX_MS) return "old_fix";
+  if (age < -STALE_FIX_MS) return "future_fix";
+  return null;
+}
+
 export function isVictimFixStale(input: {
   accuracyMeters?: number | null;
   recordedAt?: Date | null;
   now: Date;
 }) {
-  if (
-    input.accuracyMeters != null &&
-    input.accuracyMeters > POOR_ACCURACY_METERS
-  ) {
-    return true;
-  }
-  if (!input.recordedAt) return false;
-  return Math.abs(input.now.getTime() - input.recordedAt.getTime()) > STALE_FIX_MS;
+  return victimFixProblem(input) != null;
 }
 
 /** Fora da lista válida não encerra violação já aberta. */
@@ -129,6 +142,7 @@ export function assessDeviceSignal(input: {
   now: Date;
   lastContactAt: Date | null;
   lastGpsAt: Date | null;
+  gpsOffAt?: Date | null;
   expectedSeconds: number;
   backgroundEnabled: boolean | null;
 }): DeviceSignal {
@@ -139,6 +153,7 @@ export function assessDeviceSignal(input: {
 
   if (contactAge > limit) return "no_signal";
   if (input.backgroundEnabled === false) return "no_background";
+  if (input.gpsOffAt) return "stale_gps";
 
   const gpsAge = input.lastGpsAt
     ? input.now.getTime() - input.lastGpsAt.getTime()
@@ -162,6 +177,7 @@ export function deviceLinkForActiveOrder(input: {
   now: Date;
   lastContactAt: Date | null;
   lastGpsAt: Date | null;
+  gpsOffAt?: Date | null;
   expectedSeconds: number;
   backgroundEnabled: boolean | null;
 }): DeviceLink {
@@ -182,6 +198,7 @@ export function alertBlockReason(input: {
   now: Date;
   lastContactAt: Date | null;
   lastGpsAt: Date | null;
+  gpsOffAt?: Date | null;
   expectedSeconds: number;
 }): AlertBlock | null {
   if (!input.hasActiveDevice) return "unpaired";

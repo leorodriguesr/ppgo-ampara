@@ -20,6 +20,8 @@ export const proximityCheckBodySchema = z.object({
 export const heartbeatBodySchema = z.object({
   gpsOk: z.boolean(),
   backgroundEnabled: z.boolean(),
+  /** Localização do aparelho desligada ou permissão revogada, não só um ciclo sem fix. */
+  gpsOff: z.boolean().optional(),
 });
 
 export const proximityTestBodySchema = z.object({

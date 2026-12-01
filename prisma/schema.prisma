@@ -235,6 +235,8 @@ model ProtectionOrder {
   lastContactAt       DateTime?
   /// Última coordenada considerada aproveitável.
   lastGpsAt           DateTime?
+  /// Aparelho avisou que a localização está desligada. Uma coordenada aceita limpa.
+  gpsOffAt            DateTime?
   /// Posição atual do app, só em medida simulada. Um ponto, substituído a cada ciclo.
   simVictimLatitude   Float?
   simVictimLongitude  Float?

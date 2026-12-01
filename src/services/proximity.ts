@@ -32,9 +32,10 @@ import {
   expectedIntervalSeconds,
   intervalAfterAbsence,
   intervalAfterFailure,
-  isVictimFixStale,
   stateAfterAbsence,
+  victimFixProblem,
   zoneFromLookup,
+  type VictimFixProblem,
 } from "@/services/proximity-policy";
 import { recordTrackingPoint } from "@/services/tracking";
 import { writeAuditLog } from "@/services/write-audit-log";
@@ -77,6 +78,8 @@ export type ProximityCheckResponse = {
   inmateName: string | null;
   /** Por que o check ficou degradado; ausente quando degradado=false. */
   degradedReason?: string;
+  /** Com degradedReason "stale_victim_fix": precisão ruim ou horário fora da janela. */
+  fixProblem?: VictimFixProblem;
   lookupStatus: "UNKNOWN" | "OK" | "OUT_OF_WINDOW" | "FAILED";
 };
 
@@ -138,6 +141,7 @@ function buildResponse(params: {
   inmateName: string | null;
   degraded: boolean;
   degradedReason?: string;
+  fixProblem?: VictimFixProblem;
   nextCheckSuggestedSeconds: number;
   lookupStatus: ProximityCheckResponse["lookupStatus"];
 }): ProximityCheckResponse {
@@ -163,6 +167,9 @@ function buildResponse(params: {
 
   if (params.degraded && params.degradedReason) {
     response.degradedReason = params.degradedReason;
+  }
+  if (params.degraded && params.fixProblem) {
+    response.fixProblem = params.fixProblem;
   }
 
   return response;
@@ -197,13 +204,23 @@ async function runProximityEngine(params: {
   const recordedAt = coords.recordedAt ?? new Date();
   const now = Date.now();
   const checkedAt = new Date();
-  const fixIsStale = isVictimFixStale({
+  const fixProblem = victimFixProblem({
     accuracyMeters: coords.accuracyMeters,
     recordedAt: coords.recordedAt,
     now: checkedAt,
   });
 
-  if (fixIsStale) {
+  if (fixProblem) {
+    console.log("[proximity/check] coordenada recusada", {
+      orderId: order.id,
+      reason: fixProblem,
+      accuracyMeters: coords.accuracyMeters ?? null,
+      recordedAt: coords.recordedAt?.toISOString() ?? null,
+      ageMs: coords.recordedAt
+        ? checkedAt.getTime() - coords.recordedAt.getTime()
+        : null,
+      appState: coords.appState ?? null,
+    });
     await updateProtectionOrderGeofence(order.id, {
       geofenceState: order.geofenceState,
       pendingCount: order.pendingCount,
@@ -225,6 +242,7 @@ async function runProximityEngine(params: {
       inmateName: order.inmate?.fullName?.trim() || null,
       degraded: true,
       degradedReason: "stale_victim_fix",
+      fixProblem,
       nextCheckSuggestedSeconds: intervalAfterFailure(),
       lookupStatus: "FAILED",
     });
@@ -279,6 +297,7 @@ async function runProximityEngine(params: {
         lookupStatus: "OUT_OF_WINDOW",
         lastContactAt: checkedAt,
         lastGpsAt: recordedAt,
+        gpsOffAt: null,
       });
       const openAlert = await findOpenAlertByOrderId(order.id);
       return buildResponse({
@@ -321,6 +340,7 @@ async function runProximityEngine(params: {
         lookupStatus: "FAILED",
         lastContactAt: checkedAt,
         lastGpsAt: recordedAt,
+        gpsOffAt: null,
       });
 
       const openAlert = await findOpenAlertByOrderId(order.id);
@@ -363,6 +383,7 @@ async function runProximityEngine(params: {
     lookupStatus: "OK",
     lastContactAt: checkedAt,
     lastGpsAt: recordedAt,
+    gpsOffAt: null,
   });
 
   if (evaluation.persistFix) {
@@ -589,6 +610,7 @@ export async function liveFixBlockForOrder(order: {
   id: string;
   lastContactAt: Date | null;
   lastGpsAt: Date | null;
+  gpsOffAt: Date | null;
   lookupStatus: ProximityCheckResponse["lookupStatus"];
   geofenceState: GeofenceState;
   lastDistanceM: number | null;
@@ -609,6 +631,7 @@ export async function liveFixBlockForOrder(order: {
     now: new Date(),
     lastContactAt: order.lastContactAt ?? device?.lastSeenAt ?? null,
     lastGpsAt: order.lastGpsAt,
+    gpsOffAt: order.gpsOffAt,
     expectedSeconds: expectedIntervalSeconds(zone),
   });
 }

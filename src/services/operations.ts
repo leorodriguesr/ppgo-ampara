@@ -172,6 +172,7 @@ function buildTracks(
       now: new Date(),
       lastContactAt,
       lastGpsAt: order.lastGpsAt,
+      gpsOffAt: order.gpsOffAt,
       expectedSeconds: expectedIntervalSeconds(zone),
       backgroundEnabled: device?.backgroundEnabled ?? null,
     });
