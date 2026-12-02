@@ -1,4 +1,5 @@
 import type { Prisma } from "@/generated/prisma/client";
+import { databaseNow } from "@/lib/database-clock";
 import { prisma } from "@/lib/prisma";
 
 const deviceListSelect = {
@@ -120,7 +121,7 @@ export async function touchDeviceLastSeen(
   return prisma.device.update({
     where: { id },
     data: {
-      lastSeenAt: new Date(),
+      lastSeenAt: await databaseNow(),
       ...(profile?.deviceBrand ? { deviceBrand: profile.deviceBrand } : {}),
       ...(profile?.deviceModel ? { deviceModel: profile.deviceModel } : {}),
       ...(profile?.backgroundEnabled !== undefined

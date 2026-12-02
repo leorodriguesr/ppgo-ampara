@@ -1,3 +1,4 @@
+import { databaseNow } from "@/lib/database-clock";
 import { jsonError, jsonOk, requireDeviceAuth } from "@/lib/api";
 import { heartbeatBodySchema } from "@/modules/proximity";
 import { touchDeviceLastSeen } from "@/repositories/device.repository";
@@ -12,7 +13,7 @@ export async function POST(request: Request) {
   try {
     const device = await requireDeviceAuth(request);
     const body = heartbeatBodySchema.parse(await request.json());
-    const now = new Date();
+    const now = await databaseNow();
 
     await touchDeviceLastSeen(device.id, {
       backgroundEnabled: body.backgroundEnabled,

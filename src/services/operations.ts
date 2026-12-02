@@ -1,3 +1,4 @@
+import { databaseNow } from "@/lib/database-clock";
 import { haversineDistanceMeters } from "@/lib/geo";
 import { prisma } from "@/lib/prisma";
 import {
@@ -72,6 +73,7 @@ async function queryBoardOrders(orderId?: string) {
 
 function buildTracks(
   orders: Awaited<ReturnType<typeof queryBoardOrders>>,
+  now: Date,
 ): OperationsTrack[] {
   const tracks = orders.flatMap((order) => {
     if (!order.victim || !order.inmate) return [];
@@ -169,7 +171,7 @@ function buildTracks(
     const device = order.devices[0] ?? null;
     const lastContactAt = order.lastContactAt ?? device?.lastSeenAt ?? null;
     const signal: DeviceSignal = assessDeviceSignal({
-      now: new Date(),
+      now,
       lastContactAt,
       lastGpsAt: order.lastGpsAt,
       gpsOffAt: order.gpsOffAt,
@@ -231,7 +233,8 @@ export async function getOperationsBoard(options?: {
   silentCount: number;
   signals: OperationsTrack[];
 }> {
-  const tracks = buildTracks(await queryBoardOrders());
+  const [orders, now] = await Promise.all([queryBoardOrders(), databaseNow()]);
+  const tracks = buildTracks(orders, now);
   const visible = options?.includeClear
     ? tracks
     : tracks.filter((track) => track.zone !== "clear");
@@ -249,6 +252,10 @@ export async function getOperationsBoard(options?: {
 }
 
 export async function getOperationsTrack(orderId: string) {
-  const tracks = buildTracks(await queryBoardOrders(orderId));
+  const [orders, now] = await Promise.all([
+    queryBoardOrders(orderId),
+    databaseNow(),
+  ]);
+  const tracks = buildTracks(orders, now);
   return tracks[0] ?? null;
 }

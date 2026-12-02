@@ -1,3 +1,4 @@
+import { databaseNow } from "@/lib/database-clock";
 import { AppError, ConflictError, NotFoundError } from "@/lib/errors";
 import type {
   ChangeStatusInput,
@@ -360,7 +361,7 @@ export async function listProtectionOrdersService(
     }
   }
 
-  const now = new Date();
+  const now = await databaseNow();
   return {
     ...result,
     data: result.data.map((order) => {

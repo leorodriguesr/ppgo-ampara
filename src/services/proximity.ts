@@ -1,4 +1,5 @@
 import { geofenceConfig } from "@/config/geofence";
+import { databaseNow } from "@/lib/database-clock";
 import type { GeofenceState } from "@/generated/prisma/client";
 import {
   AnkleMonitorApiError,
@@ -144,6 +145,7 @@ function buildResponse(params: {
   fixProblem?: VictimFixProblem;
   nextCheckSuggestedSeconds: number;
   lookupStatus: ProximityCheckResponse["lookupStatus"];
+  now: Date;
 }): ProximityCheckResponse {
   const insideRadius =
     params.distanceMeters != null &&
@@ -159,7 +161,7 @@ function buildResponse(params: {
     startsAt: params.startsAt?.toISOString() ?? null,
     endsAt: params.endsAt?.toISOString() ?? null,
     nextCheckSuggestedSeconds: params.nextCheckSuggestedSeconds,
-    serverTime: new Date().toISOString(),
+    serverTime: params.now.toISOString(),
     degraded: params.degraded,
     inmateName: params.inmateName,
     lookupStatus: params.lookupStatus,
@@ -201,9 +203,8 @@ async function runProximityEngine(params: {
     );
   }
 
-  const recordedAt = coords.recordedAt ?? new Date();
-  const now = Date.now();
-  const checkedAt = new Date();
+  const checkedAt = await databaseNow();
+  const recordedAt = coords.recordedAt ?? checkedAt;
   const fixProblem = victimFixProblem({
     accuracyMeters: coords.accuracyMeters,
     recordedAt: coords.recordedAt,
@@ -244,6 +245,7 @@ async function runProximityEngine(params: {
       degradedReason: "stale_victim_fix",
       fixProblem,
       nextCheckSuggestedSeconds: intervalAfterFailure(),
+      now: checkedAt,
       lookupStatus: "FAILED",
     });
   }
@@ -272,6 +274,7 @@ async function runProximityEngine(params: {
       degraded: true,
       degradedReason: "missing_external_inmate_id",
       nextCheckSuggestedSeconds: intervalAfterFailure(),
+      now: checkedAt,
       lookupStatus: "FAILED",
     });
   }
@@ -312,6 +315,7 @@ async function runProximityEngine(params: {
         inmateName: order.inmate?.fullName?.trim() || null,
         degraded: false,
         nextCheckSuggestedSeconds: intervalAfterAbsence(order.geofenceState),
+        now: checkedAt,
         lookupStatus: "OUT_OF_WINDOW",
       });
     }
@@ -357,6 +361,7 @@ async function runProximityEngine(params: {
         degraded: true,
         degradedReason: "external_location_unavailable",
         nextCheckSuggestedSeconds: intervalAfterFailure(),
+        now: checkedAt,
         lookupStatus: "FAILED",
       });
     }
@@ -478,7 +483,8 @@ async function runProximityEngine(params: {
     });
 
     const shouldAuditRefresh =
-      now - previousUpdatedAt.getTime() >= ALERT_REFRESH_AUDIT_THROTTLE_MS;
+      checkedAt.getTime() - previousUpdatedAt.getTime() >=
+      ALERT_REFRESH_AUDIT_THROTTLE_MS;
 
     if (shouldAuditRefresh) {
       await writeAuditLog({
@@ -570,6 +576,7 @@ async function runProximityEngine(params: {
     inmateName: order.inmate?.fullName?.trim() || null,
     degraded: false,
     nextCheckSuggestedSeconds: evaluation.nextCheckSeconds,
+    now: checkedAt,
     lookupStatus: "OK",
   });
 }
@@ -628,7 +635,7 @@ export async function liveFixBlockForOrder(order: {
 
   return alertBlockReason({
     hasActiveDevice: Boolean(device),
-    now: new Date(),
+    now: await databaseNow(),
     lastContactAt: order.lastContactAt ?? device?.lastSeenAt ?? null,
     lastGpsAt: order.lastGpsAt,
     gpsOffAt: order.gpsOffAt,
