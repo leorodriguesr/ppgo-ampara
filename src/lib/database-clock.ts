@@ -1,16 +1,18 @@
 import { prisma } from "@/lib/prisma";
 
-/** Horário do Postgres. O relógio do nó pode divergir e recusar posição válida. */
+/**
+ * Instante do Postgres, em milissegundos desde 1970.
+ * `SELECT now()` volta como timestamptz e o adapter do Prisma troca o fuso
+ * por +00. Com o banco em America/Sao_Paulo, 10:13-03 vira 10:13Z e a
+ * posição da vítima parece 3 horas no futuro. O epoch não passa por isso.
+ */
 export async function databaseNow() {
-  const rows = await prisma.$queryRaw<Array<{ now: Date }>>`
-    SELECT now() AS now
+  const rows = await prisma.$queryRaw<Array<{ epochMs: number }>>`
+    SELECT (EXTRACT(EPOCH FROM now()) * 1000)::float8 AS "epochMs"
   `;
-  const now = rows[0]?.now;
-  if (now instanceof Date && !Number.isNaN(now.getTime())) return now;
-
-  const parsed = new Date(now ?? Number.NaN);
-  if (Number.isNaN(parsed.getTime())) {
+  const epochMs = Number(rows[0]?.epochMs);
+  if (!Number.isFinite(epochMs)) {
     throw new Error("O banco não devolveu um horário válido");
   }
-  return parsed;
+  return new Date(epochMs);
 }

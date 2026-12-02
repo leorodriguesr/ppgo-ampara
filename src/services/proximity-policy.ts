@@ -221,6 +221,15 @@ export function alertBlockMessage(block: AlertBlock) {
   return "O aparelho está sem posição atual. A última coordenada não gera alerta.";
 }
 
+/** Atenção exige distância e aparelho em dia. Sem sinal fica só nessa lista. */
+export function zoneOnBoard(
+  zone: OperationsZone,
+  signal: DeviceSignal,
+): OperationsZone {
+  if (zone === "watch" && signal !== "ok") return "clear";
+  return zone;
+}
+
 export function zoneFromLookup(input: {
   lookupStatus: "UNKNOWN" | "OK" | "OUT_OF_WINDOW" | "FAILED";
   geofenceState: GeofenceState;

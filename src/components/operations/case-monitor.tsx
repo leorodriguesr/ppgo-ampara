@@ -39,10 +39,22 @@ function caseRefreshMs(track: OperationsTrack | null) {
 function situation(track: OperationsTrack) {
   if (track.zone === "violation") return "Em violação";
   if (track.zone === "watch") return "Atenção";
+  if (track.signal === "no_signal") return "Sem comunicação";
+  if (track.signal === "stale_gps") return "GPS desatualizado";
+  if (track.signal === "no_background") return "Sem segundo plano";
   return "Sem aproximação";
 }
 
 function reading(track: OperationsTrack) {
+  if (track.zone !== "violation" && track.signal === "no_signal") {
+    return "O celular da vítima parou de se comunicar. A última distância não entra em atenção.";
+  }
+  if (track.zone !== "violation" && track.signal === "stale_gps") {
+    return "O celular da vítima está sem localização atual. A última distância não entra em atenção.";
+  }
+  if (track.zone !== "violation" && track.signal === "no_background") {
+    return "O celular da vítima não pode usar a localização com a tela bloqueada. A última distância não entra em atenção.";
+  }
   if (track.lastDistanceM == null) return "Sem posição recente do preso.";
   const distance = Math.round(track.lastDistanceM);
   if (track.zone === "violation") {

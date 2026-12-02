@@ -12,6 +12,7 @@ import {
   stateAfterAbsence,
   victimFixProblem,
   zoneFromLookup,
+  zoneOnBoard,
 } from "./proximity-policy";
 
 const now = new Date("2026-11-04T18:00:00.000Z");
@@ -64,6 +65,20 @@ describe("fix da vítima", () => {
       }),
       false,
     );
+  });
+});
+
+describe("lista do acompanhamento", () => {
+  it("tira da atenção quem está sem sinal", () => {
+    assert.equal(zoneOnBoard("watch", "no_signal"), "clear");
+    assert.equal(zoneOnBoard("watch", "stale_gps"), "clear");
+    assert.equal(zoneOnBoard("watch", "no_background"), "clear");
+  });
+
+  it("mantém atenção com aparelho em dia e violação mesmo sem sinal", () => {
+    assert.equal(zoneOnBoard("watch", "ok"), "watch");
+    assert.equal(zoneOnBoard("violation", "stale_gps"), "violation");
+    assert.equal(zoneOnBoard("clear", "no_signal"), "clear");
   });
 });
 

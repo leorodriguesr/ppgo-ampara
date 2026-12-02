@@ -5,6 +5,7 @@ import {
   assessDeviceSignal,
   expectedIntervalSeconds,
   zoneFromLookup,
+  zoneOnBoard,
   type DeviceSignal,
 } from "@/services/proximity-policy";
 import type {
@@ -234,7 +235,10 @@ export async function getOperationsBoard(options?: {
   signals: OperationsTrack[];
 }> {
   const [orders, now] = await Promise.all([queryBoardOrders(), databaseNow()]);
-  const tracks = buildTracks(orders, now);
+  const tracks = buildTracks(orders, now).map((track) => ({
+    ...track,
+    zone: zoneOnBoard(track.zone, track.signal),
+  }));
   const visible = options?.includeClear
     ? tracks
     : tracks.filter((track) => track.zone !== "clear");
@@ -256,6 +260,9 @@ export async function getOperationsTrack(orderId: string) {
     queryBoardOrders(orderId),
     databaseNow(),
   ]);
-  const tracks = buildTracks(orders, now);
+  const tracks = buildTracks(orders, now).map((track) => ({
+    ...track,
+    zone: zoneOnBoard(track.zone, track.signal),
+  }));
   return tracks[0] ?? null;
 }
