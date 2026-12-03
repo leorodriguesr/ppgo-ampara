@@ -22,6 +22,7 @@ export type OperationsTrack = {
   lastGpsAt: string | null;
   lookupStatus: "UNKNOWN" | "OK" | "OUT_OF_WINDOW" | "FAILED";
   signal: DeviceSignal;
+  locationGap: "NONE" | "STALE" | "TRANSMISSION_DELAY" | "CLOCK_SKEW";
   distanceFresh: boolean;
   victim: {
     name: string;

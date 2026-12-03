@@ -7,7 +7,12 @@ import {
   decideFoundGeofence,
   deviceLinkForActiveOrder,
   intervalAfterAbsence,
+  classifyLocationGap,
+  distanceIsCurrent,
+  isTrustedClockSample,
   isVictimFixStale,
+  planGeofenceCommit,
+  roundTripClockOffset,
   shouldPersistVictimFix,
   stateAfterAbsence,
   victimFixProblem,
@@ -206,7 +211,7 @@ describe("sinal do aparelho", () => {
         backgroundEnabled: true,
       });
     assert.equal(signal(2 * 60_000), "ok");
-    assert.equal(signal(3 * 60_000 + 1), "stale_gps");
+    assert.equal(signal(2 * 60_000 + 1), "stale_gps");
   });
 
   it("mostra pareado só com contato e GPS recentes", () => {
@@ -286,5 +291,388 @@ describe("sinal do aparelho", () => {
       }),
       null,
     );
+  });
+});
+
+describe("posição atual e relógio", () => {
+  const locked = {
+    geofenceState: "SAFE" as const,
+    pendingCount: 0,
+    lastGpsAt: new Date(now.getTime() - 30_000),
+    radiusMeters: 300,
+    watchRadiusMeters: 1000,
+  };
+  const trustedClock = {
+    offsetMs: 0,
+    uncertaintyMs: 1_000,
+    observedAt: now,
+  };
+
+  it("contato novo com GPS além de dois minutos não é acompanhamento normal", () => {
+    assert.equal(
+      assessDeviceSignal({
+        now,
+        lastContactAt: now,
+        lastGpsAt: new Date(now.getTime() - 2 * 60_000 - 1),
+        expectedSeconds: 45,
+        backgroundEnabled: true,
+      }),
+      "stale_gps",
+    );
+    assert.equal(
+      distanceIsCurrent({ signal: "stale_gps", lookupStatus: "OK" }),
+      false,
+    );
+    assert.equal(
+      distanceIsCurrent({ signal: "ok", lookupStatus: "FAILED" }),
+      false,
+    );
+    assert.equal(distanceIsCurrent({ signal: "ok", lookupStatus: "OK" }), true);
+  });
+
+  it("não deixa coordenada anterior substituir a mais nova dentro da janela", () => {
+    const older = planGeofenceCommit({
+      locked: { ...locked, geofenceState: "VIOLATING", pendingCount: 1 },
+      recordedAt: new Date(locked.lastGpsAt.getTime() - 30_000),
+      now,
+      accuracyMeters: 20,
+      distanceMeters: 1000,
+    });
+    assert.equal(older.kind, "superseded");
+
+    const equal = planGeofenceCommit({
+      locked,
+      recordedAt: locked.lastGpsAt,
+      now,
+      accuracyMeters: 20,
+      distanceMeters: 100,
+    });
+    assert.equal(equal.kind, "superseded");
+  });
+
+  it("avalia a cerca com o estado bloqueado, não com o estado do início do pedido", () => {
+    const winner = planGeofenceCommit({
+      locked: { ...locked, geofenceState: "VIOLATING", pendingCount: 1 },
+      recordedAt: now,
+      now,
+      accuracyMeters: 20,
+      distanceMeters: 400,
+    });
+    assert.equal(winner.kind, "apply");
+    if (winner.kind !== "apply") return;
+    assert.equal(winner.evaluation.shouldResolveAlert, true);
+    assert.equal(winner.evaluation.nextState, "SAFE");
+
+    const fromStaleSnapshot = planGeofenceCommit({
+      locked: { ...locked, geofenceState: "SAFE", pendingCount: 0 },
+      recordedAt: now,
+      now,
+      accuracyMeters: 20,
+      distanceMeters: 100,
+    });
+    assert.equal(fromStaleSnapshot.kind, "apply");
+    if (fromStaleSnapshot.kind !== "apply") return;
+    assert.equal(fromStaleSnapshot.evaluation.shouldOpenAlert, true);
+    assert.equal(fromStaleSnapshot.evaluation.shouldResolveAlert, false);
+  });
+
+  it("recusa por tempo não avalia a cerca nem apaga um GPS mais novo", () => {
+    const rejected = planGeofenceCommit({
+      locked: {
+        ...locked,
+        lastGpsAt: new Date(now.getTime() - 5 * 60_000),
+      },
+      recordedAt: new Date(now.getTime() - 3 * 60_000),
+      now,
+      accuracyMeters: 20,
+      distanceMeters: 50,
+    });
+    assert.equal(rejected.kind, "contact");
+    if (rejected.kind !== "contact") return;
+    assert.equal(rejected.problem, "old_fix");
+    assert.equal(rejected.gap, "STALE");
+
+    const obsolete = planGeofenceCommit({
+      locked,
+      recordedAt: new Date(now.getTime() - 3 * 60_000),
+      now,
+      accuracyMeters: 20,
+      distanceMeters: 50,
+    });
+    assert.equal(obsolete.kind, "superseded");
+  });
+
+  it("acusa relógio só com captura fresca, horários concordantes e desvio estável", () => {
+    const recordedAt = new Date(now.getTime() - 4 * 60_000);
+    const fixAgeMs = 1_000;
+    const deviceTime = new Date(recordedAt.getTime() + fixAgeMs);
+    assert.equal(
+      classifyLocationGap({
+        now,
+        recordedAt,
+        deviceTime,
+        fixAgeMs,
+        fixAgeUncertaintyMs: 100,
+        fixAgeBasis: "monotonic",
+        clock: {
+          offsetMs: 4 * 60_000,
+          uncertaintyMs: 1_000,
+          observedAt: now,
+        },
+      }),
+      "CLOCK_SKEW",
+    );
+    assert.equal(
+      classifyLocationGap({
+        now,
+        recordedAt,
+        deviceTime,
+        fixAgeMs,
+        fixAgeUncertaintyMs: 100,
+        fixAgeBasis: "monotonic",
+        clock: trustedClock,
+      }),
+      "TRANSMISSION_DELAY",
+    );
+    assert.equal(
+      classifyLocationGap({
+        now,
+        recordedAt,
+        deviceTime,
+        fixAgeMs: 3 * 60_000,
+        fixAgeUncertaintyMs: 100,
+        fixAgeBasis: "monotonic",
+        clock: {
+          offsetMs: 4 * 60_000,
+          uncertaintyMs: 1_000,
+          observedAt: now,
+        },
+      }),
+      "TRANSMISSION_DELAY",
+    );
+    assert.equal(
+      classifyLocationGap({
+        now,
+        recordedAt,
+        deviceTime,
+        fixAgeMs,
+        fixAgeUncertaintyMs: 100,
+        clock: {
+          offsetMs: 4 * 60_000,
+          uncertaintyMs: 1_000,
+          observedAt: now,
+        },
+      }),
+      "STALE",
+    );
+    assert.equal(
+      classifyLocationGap({
+        now,
+        recordedAt,
+        deviceTime,
+        clock: {
+          offsetMs: 4 * 60_000,
+          uncertaintyMs: 1_000,
+          observedAt: now,
+        },
+      }),
+      "STALE",
+    );
+  });
+
+  it("não guarda desvio quando a ida e volta cabe na margem dos dois minutos", () => {
+    const slow = roundTripClockOffset({
+      serverTimeMs: now.getTime(),
+      deviceTimeMs: now.getTime() - 3 * 60_000,
+      rttMs: 3 * 60_000,
+    });
+    assert.ok(slow);
+    assert.equal(
+      isTrustedClockSample(
+        { ...slow, observedAt: now },
+        now,
+      ),
+      false,
+    );
+
+    const tight = roundTripClockOffset({
+      serverTimeMs: now.getTime(),
+      deviceTimeMs: now.getTime() - 4 * 60_000,
+      rttMs: 2_000,
+    });
+    assert.ok(tight);
+    assert.equal(isTrustedClockSample({ ...tight, observedAt: now }, now), true);
+    assert.ok(Math.abs(tight.offsetMs) - tight.uncertaintyMs > 2 * 60_000);
+  });
+
+  it("separa idade monotônica, idade wall e aplicativo antigo", () => {
+    const recordedAt = new Date(now.getTime() - 4 * 60_000);
+    const deviceTime = new Date(recordedAt.getTime() + 1_000);
+    const skewed = {
+      offsetMs: 4 * 60_000,
+      uncertaintyMs: 1_000,
+      observedAt: now,
+    };
+
+    assert.equal(
+      classifyLocationGap({
+        now,
+        recordedAt,
+        deviceTime,
+        fixAgeMs: 3 * 60_000,
+        fixAgeBasis: "monotonic",
+        clock: skewed,
+      }),
+      "TRANSMISSION_DELAY",
+    );
+    assert.equal(
+      classifyLocationGap({
+        now,
+        recordedAt,
+        deviceTime,
+        fixAgeMs: 3 * 60_000,
+        fixAgeBasis: "wall",
+        clock: skewed,
+      }),
+      "TRANSMISSION_DELAY",
+    );
+    assert.equal(
+      classifyLocationGap({
+        now,
+        recordedAt,
+        deviceTime,
+        fixAgeMs: 1_000,
+        fixAgeBasis: "wall",
+        clock: skewed,
+      }),
+      "CLOCK_SKEW",
+    );
+    assert.equal(
+      classifyLocationGap({
+        now,
+        recordedAt,
+        deviceTime,
+        fixAgeMs: 1_000,
+        fixAgeBasis: "wall",
+      }),
+      "STALE",
+    );
+    const rejectedWall = planGeofenceCommit({
+      locked: {
+        ...locked,
+        lastGpsAt: new Date(now.getTime() - 10 * 60_000),
+      },
+      recordedAt,
+      now,
+      accuracyMeters: 20,
+      distanceMeters: 100,
+      deviceTime,
+      fixAgeMs: 1_000,
+      fixAgeBasis: "wall",
+      clock: skewed,
+    });
+    assert.equal(rejectedWall.kind, "contact");
+    if (rejectedWall.kind === "contact") {
+      assert.equal(rejectedWall.gap, "CLOCK_SKEW");
+    }
+    assert.equal(
+      classifyLocationGap({
+        now,
+        recordedAt,
+        deviceTime,
+        fixAgeMs: 1_000,
+        clock: skewed,
+      }),
+      "STALE",
+    );
+    assert.equal(
+      classifyLocationGap({
+        now,
+        recordedAt,
+        deviceTime,
+        fixAgeMs: -5_000,
+        fixAgeBasis: "monotonic",
+        clock: skewed,
+      }),
+      "STALE",
+    );
+    assert.equal(
+      classifyLocationGap({
+        now,
+        recordedAt,
+        deviceTime,
+        fixAgeMs: -5_000,
+        fixAgeBasis: "wall",
+        clock: skewed,
+      }),
+      "STALE",
+    );
+    assert.equal(
+      classifyLocationGap({
+        now,
+        recordedAt,
+        deviceTime,
+        fixAgeMs: 1_000,
+        fixAgeBasis: "monotonic",
+      }),
+      "STALE",
+    );
+  });
+
+  it("aceita posição dentro da janela sem RTT e não acusa relógio por idade negativa", () => {
+    const fresh = planGeofenceCommit({
+      locked,
+      recordedAt: new Date(now.getTime() - 10_000),
+      now,
+      accuracyMeters: 20,
+      distanceMeters: 100,
+      fixAgeMs: 1_000,
+      fixAgeBasis: "monotonic",
+    });
+    assert.equal(fresh.kind, "apply");
+
+    const afterRestart = planGeofenceCommit({
+      locked,
+      recordedAt: new Date(now.getTime() - 20_000),
+      now,
+      accuracyMeters: 20,
+      distanceMeters: 100,
+      fixAgeMs: 500,
+      fixAgeBasis: "wall",
+    });
+    assert.equal(afterRestart.kind, "apply");
+
+    const negativeButFresh = planGeofenceCommit({
+      locked,
+      recordedAt: new Date(now.getTime() - 15_000),
+      now,
+      accuracyMeters: 20,
+      distanceMeters: 100,
+      fixAgeMs: -5_000,
+      fixAgeBasis: "monotonic",
+    });
+    assert.equal(negativeButFresh.kind, "apply");
+
+    const negativeAndOld = planGeofenceCommit({
+      locked: {
+        ...locked,
+        lastGpsAt: new Date(now.getTime() - 10 * 60_000),
+      },
+      recordedAt: new Date(now.getTime() - 3 * 60_000),
+      now,
+      accuracyMeters: 20,
+      distanceMeters: 40,
+      deviceTime: new Date(now.getTime() - 3 * 60_000),
+      fixAgeMs: -5_000,
+      fixAgeBasis: "wall",
+      clock: {
+        offsetMs: 4 * 60_000,
+        uncertaintyMs: 1_000,
+        observedAt: now,
+      },
+    });
+    assert.equal(negativeAndOld.kind, "contact");
+    if (negativeAndOld.kind !== "contact") return;
+    assert.equal(negativeAndOld.gap, "STALE");
   });
 });

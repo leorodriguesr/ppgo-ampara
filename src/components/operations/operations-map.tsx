@@ -30,7 +30,7 @@ type OperationsMapProps = {
 };
 
 type DrawnTrack = {
-  kind: OperationsTrack["zone"];
+  kind: string;
   layers: Layer[];
   victim: Marker | CircleMarker;
   inmate: Marker | null;
@@ -38,12 +38,14 @@ type DrawnTrack = {
   radius: Circle | null;
 };
 
-function victimIcon(L: typeof import("leaflet")) {
+function victimIcon(L: typeof import("leaflet"), stale: boolean) {
+  const background = stale ? "#94A3B8" : "#2563EB";
+  const ring = stale ? "0 0 0 2px #B45309" : "0 0 0 1px rgba(0,0,0,.25)";
   return L.divIcon({
     className: "",
     iconSize: [16, 16],
     iconAnchor: [8, 8],
-    html: `<span style="display:block;width:16px;height:16px;border-radius:999px;background:#2563EB;border:2px solid #fff;box-shadow:0 0 0 1px rgba(0,0,0,.25)"></span>`,
+    html: `<span style="display:block;width:16px;height:16px;border-radius:999px;background:${background};border:2px solid #fff;box-shadow:${ring}"></span>`,
   });
 }
 
@@ -68,7 +70,8 @@ function drawTrack(
   onSelect: (orderId: string) => void,
   onOpen: (orderId: string) => void,
 ): DrawnTrack | null {
-  if (track.zone === "clear") return null;
+  const stale = !track.distanceFresh;
+  if (track.zone === "clear" && !stale) return null;
   const victim = track.victim.location;
   if (!victim) return null;
 
@@ -103,8 +106,20 @@ function drawTrack(
     layers.push(radius);
   }
 
-  const marker: Marker = L.marker(victimPoint, { icon: victimIcon(L) }).addTo(group);
-  marker.bindTooltip(track.victim.name, { direction: "top", offset: [0, -8] });
+  const marker: Marker = L.marker(victimPoint, { icon: victimIcon(L, stale) }).addTo(
+    group,
+  );
+  const recorded = new Intl.DateTimeFormat("pt-BR", {
+    timeZone: "America/Sao_Paulo",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(new Date(victim.recordedAt));
+  marker.bindTooltip(
+    stale
+      ? `${track.victim.name} · posição desatualizada às ${recorded}`
+      : track.victim.name,
+    { direction: "top", offset: [0, -8] },
+  );
   openOnClick(marker, track.orderId, onSelect);
   layers.push(marker);
 
@@ -120,7 +135,7 @@ function drawTrack(
   }
 
   return {
-    kind: track.zone,
+    kind: `${track.zone}:${track.signal}:${track.locationGap}:${track.distanceFresh}`,
     layers,
     victim: marker,
     inmate: inmateMarker,

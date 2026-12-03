@@ -16,10 +16,14 @@ export const monitoringIntervals = {
   failedSeconds: 45,
 } as const;
 
-const STALE_FIX_MS = 2 * 60 * 1000;
+/** Janela única: aceitar a posição e considerá-la atual no painel. */
+export const FRESH_FIX_MS = 2 * 60 * 1000;
 const POOR_ACCURACY_METERS = 500;
-const STALE_GPS_MS = 3 * 60 * 1000;
 const SILENT_FLOOR_MS = 90_000;
+/** Ida e volta maior que isso não serve para acusar o relógio. */
+export const MAX_TRUSTED_OFFSET_UNCERTAINTY_MS = 15_000;
+/** Desvio medido há mais tempo que isso deixa de valer. */
+export const MAX_CLOCK_OFFSET_AGE_MS = 5 * 60 * 1000;
 
 export type VictimFixProblem = "poor_accuracy" | "old_fix" | "future_fix";
 
@@ -36,8 +40,8 @@ export function victimFixProblem(input: {
   }
   if (!input.recordedAt) return null;
   const age = input.now.getTime() - input.recordedAt.getTime();
-  if (age > STALE_FIX_MS) return "old_fix";
-  if (age < -STALE_FIX_MS) return "future_fix";
+  if (age > FRESH_FIX_MS) return "old_fix";
+  if (age < -FRESH_FIX_MS) return "future_fix";
   return null;
 }
 
@@ -158,8 +162,16 @@ export function assessDeviceSignal(input: {
   const gpsAge = input.lastGpsAt
     ? input.now.getTime() - input.lastGpsAt.getTime()
     : Number.POSITIVE_INFINITY;
-  if (gpsAge > STALE_GPS_MS) return "stale_gps";
+  if (gpsAge > FRESH_FIX_MS) return "stale_gps";
   return "ok";
+}
+
+/** Distância só é atual com sinal em dia e consulta do preso confirmada. */
+export function distanceIsCurrent(input: {
+  signal: DeviceSignal;
+  lookupStatus: "UNKNOWN" | "OK" | "OUT_OF_WINDOW" | "FAILED";
+}) {
+  return input.signal === "ok" && input.lookupStatus === "OK";
 }
 
 export type DeviceLink =
@@ -257,4 +269,235 @@ export function zoneFromLookup(input: {
     return "watch";
   }
   return "clear";
+}
+
+export type LocationGapReason = "STALE" | "TRANSMISSION_DELAY" | "CLOCK_SKEW";
+
+/** De onde veio fixAgeMs. Sem este valor a idade não prova nada. */
+export type FixAgeBasis = "monotonic" | "wall";
+
+export type ClockSample = {
+  offsetMs: number;
+  uncertaintyMs: number;
+  observedAt: Date;
+};
+
+/** Desvio do horário civil: servidor menos aparelho, descontada metade da ida e volta. */
+export function roundTripClockOffset(input: {
+  serverTimeMs: number;
+  deviceTimeMs: number;
+  rttMs: number;
+  extraUncertaintyMs?: number;
+}): { offsetMs: number; uncertaintyMs: number } | null {
+  const extra = input.extraUncertaintyMs ?? 0;
+  if (
+    !Number.isFinite(input.serverTimeMs) ||
+    !Number.isFinite(input.deviceTimeMs) ||
+    !Number.isFinite(input.rttMs) ||
+    input.rttMs < 0 ||
+    !Number.isFinite(extra) ||
+    extra < 0
+  ) {
+    return null;
+  }
+
+  return {
+    offsetMs: input.serverTimeMs - input.deviceTimeMs - input.rttMs / 2,
+    uncertaintyMs: input.rttMs / 2 + extra,
+  };
+}
+
+export function clockSampleFromEcho(input: {
+  echoServerTime?: Date | null;
+  echoDeviceTime?: Date | null;
+  rttMs?: number | null;
+  extraUncertaintyMs?: number | null;
+  observedAt: Date;
+}): ClockSample | null {
+  if (!input.echoServerTime || !input.echoDeviceTime || input.rttMs == null) {
+    return null;
+  }
+  const estimate = roundTripClockOffset({
+    serverTimeMs: input.echoServerTime.getTime(),
+    deviceTimeMs: input.echoDeviceTime.getTime(),
+    rttMs: input.rttMs,
+    extraUncertaintyMs: input.extraUncertaintyMs ?? 0,
+  });
+  if (!estimate) return null;
+  const sample = { ...estimate, observedAt: input.observedAt };
+  return isTrustedClockSample(sample, input.observedAt) ? sample : null;
+}
+
+export function isTrustedClockSample(sample: ClockSample, now: Date) {
+  if (
+    !Number.isFinite(sample.offsetMs) ||
+    !Number.isFinite(sample.uncertaintyMs) ||
+    sample.uncertaintyMs < 0 ||
+    sample.uncertaintyMs > MAX_TRUSTED_OFFSET_UNCERTAINTY_MS
+  ) {
+    return false;
+  }
+  const age = now.getTime() - sample.observedAt.getTime();
+  return age >= -5_000 && age <= MAX_CLOCK_OFFSET_AGE_MS;
+}
+
+/**
+ * Motivo de uma coordenada já recusada pela janela de dois minutos.
+ * A posição continua recusada. O relógio só é indicado quando a captura
+ * parece nova no aparelho e há uma amostra confiável do desvio.
+ * Idade sem base ou negativa não entra nessa conclusão.
+ */
+export function classifyLocationGap(input: {
+  now: Date;
+  recordedAt: Date;
+  deviceTime?: Date | null;
+  fixAgeMs?: number | null;
+  fixAgeUncertaintyMs?: number | null;
+  fixAgeBasis?: FixAgeBasis | null;
+  clock?: ClockSample | null;
+}): LocationGapReason {
+  const fixAge = input.fixAgeMs;
+  const fixUncertainty = input.fixAgeUncertaintyMs ?? 0;
+  const finiteAge =
+    fixAge != null &&
+    Number.isFinite(fixAge) &&
+    Number.isFinite(fixUncertainty) &&
+    fixUncertainty >= 0;
+
+  if (
+    input.fixAgeBasis === "wall" &&
+    finiteAge &&
+    fixAge - fixUncertainty > FRESH_FIX_MS
+  ) {
+    return "TRANSMISSION_DELAY";
+  }
+
+  const hasMonotonic =
+    input.fixAgeBasis === "monotonic" && finiteAge && fixAge >= 0;
+
+  if (hasMonotonic && fixAge - fixUncertainty > FRESH_FIX_MS) {
+    return "TRANSMISSION_DELAY";
+  }
+
+  const freshOnDevice = hasMonotonic && fixAge + fixUncertainty <= FRESH_FIX_MS;
+  const freshOnWallClock =
+    input.fixAgeBasis === "wall" &&
+    finiteAge &&
+    fixAge >= 0 &&
+    fixAge + fixUncertainty <= FRESH_FIX_MS;
+  const clock =
+    input.clock && isTrustedClockSample(input.clock, input.now)
+      ? input.clock
+      : null;
+  const civilAgrees =
+    (freshOnDevice || freshOnWallClock) &&
+    input.deviceTime != null &&
+    Math.abs(
+      input.deviceTime.getTime() - (input.recordedAt.getTime() + fixAge),
+    ) <=
+      FRESH_FIX_MS + fixUncertainty;
+  const clockIsSkewed =
+    clock != null &&
+    Math.abs(clock.offsetMs) - clock.uncertaintyMs > FRESH_FIX_MS;
+
+  if ((freshOnDevice || freshOnWallClock) && civilAgrees && clockIsSkewed) {
+    return "CLOCK_SKEW";
+  }
+
+  if (
+    freshOnDevice &&
+    civilAgrees &&
+    clock &&
+    Math.abs(clock.offsetMs) + clock.uncertaintyMs <= FRESH_FIX_MS
+  ) {
+    return "TRANSMISSION_DELAY";
+  }
+
+  return "STALE";
+}
+
+export function isNewerFix(recordedAt: Date, lastGpsAt: Date | null) {
+  return lastGpsAt == null || recordedAt.getTime() > lastGpsAt.getTime();
+}
+
+export type GeofenceCommitPlan =
+  | {
+      kind: "contact";
+      problem: VictimFixProblem;
+      /** null mantém o motivo já gravado. */
+      gap: LocationGapReason | null;
+    }
+  | { kind: "superseded" }
+  | {
+      kind: "apply";
+      evaluation: ReturnType<typeof decideFoundGeofence>;
+    };
+
+/**
+ * Decisão depois de reler a medida bloqueada.
+ * Quem perde a corrida não recebe avaliação: não abre, não resolve, não troca a distância.
+ */
+export function planGeofenceCommit(input: {
+  locked: {
+    geofenceState: GeofenceState;
+    pendingCount: number;
+    lastGpsAt: Date | null;
+    radiusMeters: number;
+    watchRadiusMeters: number;
+  };
+  recordedAt: Date;
+  now: Date;
+  accuracyMeters?: number | null;
+  distanceMeters: number;
+  deviceTime?: Date | null;
+  fixAgeMs?: number | null;
+  fixAgeUncertaintyMs?: number | null;
+  fixAgeBasis?: FixAgeBasis | null;
+  clock?: ClockSample | null;
+}): GeofenceCommitPlan {
+  const problem = victimFixProblem({
+    accuracyMeters: input.accuracyMeters,
+    recordedAt: input.recordedAt,
+    now: input.now,
+  });
+
+  if (
+    problem &&
+    input.locked.lastGpsAt &&
+    !isNewerFix(input.recordedAt, input.locked.lastGpsAt)
+  ) {
+    return { kind: "superseded" };
+  }
+  if (problem === "poor_accuracy") {
+    return { kind: "contact", problem, gap: null };
+  }
+  if (problem) {
+    return {
+      kind: "contact",
+      problem,
+      gap: classifyLocationGap({
+        now: input.now,
+        recordedAt: input.recordedAt,
+        deviceTime: input.deviceTime,
+        fixAgeMs: input.fixAgeMs,
+        fixAgeUncertaintyMs: input.fixAgeUncertaintyMs,
+        fixAgeBasis: input.fixAgeBasis,
+        clock: input.clock,
+      }),
+    };
+  }
+  if (!isNewerFix(input.recordedAt, input.locked.lastGpsAt)) {
+    return { kind: "superseded" };
+  }
+
+  return {
+    kind: "apply",
+    evaluation: decideFoundGeofence({
+      radiusMeters: input.locked.radiusMeters,
+      watchRadiusMeters: input.locked.watchRadiusMeters,
+      distanceMeters: input.distanceMeters,
+      currentState: input.locked.geofenceState,
+      pendingCount: input.locked.pendingCount,
+    }),
+  };
 }

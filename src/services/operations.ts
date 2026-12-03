@@ -3,6 +3,7 @@ import { haversineDistanceMeters } from "@/lib/geo";
 import { prisma } from "@/lib/prisma";
 import {
   assessDeviceSignal,
+  distanceIsCurrent,
   expectedIntervalSeconds,
   zoneFromLookup,
   zoneOnBoard,
@@ -198,7 +199,11 @@ function buildTracks(
       lastGpsAt: order.lastGpsAt?.toISOString() ?? null,
       lookupStatus: order.lookupStatus,
       signal,
-      distanceFresh: order.lookupStatus === "OK",
+      locationGap: order.locationGap,
+      distanceFresh: distanceIsCurrent({
+        signal,
+        lookupStatus: order.lookupStatus,
+      }),
       victim: {
         name: order.victim.fullName,
         phone: order.victim.phone,

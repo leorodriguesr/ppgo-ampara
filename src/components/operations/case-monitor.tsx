@@ -40,7 +40,8 @@ function situation(track: OperationsTrack) {
   if (track.zone === "violation") return "Em violação";
   if (track.zone === "watch") return "Atenção";
   if (track.signal === "no_signal") return "Sem comunicação";
-  if (track.signal === "stale_gps") return "GPS desatualizado";
+  if (track.locationGap === "CLOCK_SKEW") return "Relógio do celular divergente";
+  if (track.signal === "stale_gps") return "Posição desatualizada";
   if (track.signal === "no_background") return "Sem segundo plano";
   return "Sem aproximação";
 }
@@ -49,11 +50,17 @@ function reading(track: OperationsTrack) {
   if (track.zone !== "violation" && track.signal === "no_signal") {
     return "O celular da vítima parou de se comunicar. A última distância não entra em atenção.";
   }
-  if (track.zone !== "violation" && track.signal === "stale_gps") {
-    return "O celular da vítima está sem localização atual. A última distância não entra em atenção.";
+  if (track.locationGap === "CLOCK_SKEW" && !track.distanceFresh) {
+    return "O celular está se comunicando, mas o relógio parece atrasado. Ligue para a vítima e peça para ativar data e hora automáticas.";
+  }
+  if (track.signal === "stale_gps" && !track.distanceFresh) {
+    return "O celular está se comunicando, mas a posição recebida não foi aceita.";
   }
   if (track.zone !== "violation" && track.signal === "no_background") {
     return "O celular da vítima não pode usar a localização com a tela bloqueada. A última distância não entra em atenção.";
+  }
+  if (!track.distanceFresh) {
+    return "A última distância não é a distância atual. A ocorrência aberta permanece.";
   }
   if (track.lastDistanceM == null) return "Sem posição recente do preso.";
   const distance = Math.round(track.lastDistanceM);
@@ -316,9 +323,7 @@ export function CaseMonitor({ orderId }: { orderId: string }) {
     zone === "violation" ? "bg-[#C62828]" : zone === "watch" ? "bg-[#D97706]" : "bg-[#1B2A41]/30 dark:bg-white/25";
   const openAlert = track?.alertId && track.alertId !== closedAlertId ? track.alertId : null;
   const distanceOld =
-    track != null &&
-    track.lastDistanceM != null &&
-    (track.signal === "stale_gps" || track.signal === "no_signal");
+    track != null && track.lastDistanceM != null && !track.distanceFresh;
   const distanceAt = formatClock(track?.lastGpsAt ?? track?.lastCheckAt);
 
   return (
@@ -351,24 +356,28 @@ export function CaseMonitor({ orderId }: { orderId: string }) {
               {track?.lastCheckAt ? formatClock(track.lastCheckAt) : "—"}
             </p>
           </div>
-          {track ? (
+          {track && !distanceOld ? (
             <p className="mt-1 text-[11px] text-[#6B7280] dark:text-white/45">
               Contato {formatClock(track.lastContactAt)} · GPS {formatClock(track.lastGpsAt)} · consulta{" "}
               {formatClock(track.lastCheckAt)}
             </p>
           ) : null}
-          <p
-            className={cn(
-              "mt-2 text-4xl font-medium tabular-nums tracking-tight",
-              distanceClass,
-              distanceOld && "opacity-45",
-            )}
-          >
-            {track ? formatDistance(track.lastDistanceM) : "—"}
-            {distanceOld && distanceAt ? (
-              <span className="ml-2 text-sm font-normal tracking-normal">às {distanceAt}</span>
-            ) : null}
-          </p>
+          {distanceOld ? (
+            <p className="mt-2 text-sm leading-5 text-[#4B5563] dark:text-white/60">
+              Última distância aceita: {track ? formatDistance(track.lastDistanceM) : "—"} às{" "}
+              {distanceAt}. Não use como distância atual.
+              {openAlert ? " A ocorrência aberta permanece." : ""}
+            </p>
+          ) : (
+            <p
+              className={cn(
+                "mt-2 text-4xl font-medium tabular-nums tracking-tight",
+                distanceClass,
+              )}
+            >
+              {track ? formatDistance(track.lastDistanceM) : "—"}
+            </p>
+          )}
           <p className="mt-2 text-sm leading-5 text-[#4B5563] dark:text-white/60">
             {track ? reading(track) : "Carregando a ocorrência…"}
           </p>

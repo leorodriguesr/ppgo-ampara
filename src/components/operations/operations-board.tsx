@@ -219,7 +219,17 @@ export function OperationsBoard() {
     <div className="relative h-svh w-full overflow-hidden bg-[#E8EAED] dark:bg-[#262626]">
       <div className="absolute inset-0 z-0">
         <OperationsMap
-          tracks={tracks.filter((track) => track.zone !== "clear")}
+          tracks={[
+            ...tracks.filter((track) => track.zone !== "clear"),
+            ...silent.filter(
+              (track) =>
+                track.victim.location &&
+                !tracks.some(
+                  (visible) =>
+                    visible.orderId === track.orderId && visible.zone !== "clear",
+                ),
+            ),
+          ]}
           focusOrderId={focus?.id ?? null}
           focusTick={focus?.tick ?? 0}
           padding={mapPadding}
@@ -456,9 +466,7 @@ function CaseList({
     <section className="flex flex-col">
       {tracks.map((track, index) => {
         const selected = track.orderId === selectedId;
-        const distanceOld =
-          track.lastDistanceM != null &&
-          (track.signal === "stale_gps" || track.signal === "no_signal");
+        const distanceOld = track.lastDistanceM != null && !track.distanceFresh;
         return (
           <article
             key={track.orderId}
@@ -472,23 +480,35 @@ function CaseList({
             <span aria-hidden className={cn("absolute inset-y-0 left-0 w-0.5", bar)} />
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
-                <p
-                  className={cn(
-                    "text-2xl font-medium tabular-nums tracking-tight",
-                    distance,
-                    distanceOld && "opacity-45",
-                  )}
-                >
-                  {formatDistance(track.lastDistanceM)}
-                  {distanceOld ? (
-                    <span className="ml-2 text-xs font-normal tracking-normal">
-                      às {formatClock(track.lastGpsAt ?? track.lastCheckAt)}
-                    </span>
-                  ) : null}
-                </p>
-                <p className="mt-0.5 text-xs text-[#4B5563] dark:text-white/55">
-                  {marginLabel(track)}
-                </p>
+                {distanceOld ? (
+                  <>
+                    <p className="text-sm leading-5 text-[#1B2A41] dark:text-white">
+                      {actionLabel(track)}
+                    </p>
+                    <p className="mt-2 text-xs leading-5 text-[#4B5563] dark:text-white/55">
+                      Última distância aceita: {formatDistance(track.lastDistanceM)} às{" "}
+                      {formatClock(track.lastGpsAt ?? track.lastCheckAt)}. Não use como
+                      distância atual.
+                      {track.alertId
+                        ? " A ocorrência aberta permanece."
+                        : ""}
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <p
+                      className={cn(
+                        "text-2xl font-medium tabular-nums tracking-tight",
+                        distance,
+                      )}
+                    >
+                      {formatDistance(track.lastDistanceM)}
+                    </p>
+                    <p className="mt-0.5 text-xs text-[#4B5563] dark:text-white/55">
+                      {marginLabel(track)}
+                    </p>
+                  </>
+                )}
               </div>
               {tone === "silent" ? null : (
                 <Link
@@ -520,15 +540,17 @@ function CaseList({
                 goLabel="Ir até o preso"
               />
             </div>
-            <p className="mt-3 text-[11px] text-[#6B7280] dark:text-white/45">
-              {signalLabel(track)}
-              {" · "}
-              contato {formatClock(track.lastContactAt)}
-              {" · "}
-              GPS {formatClock(track.lastGpsAt)}
-              {" · "}
-              consulta {formatClock(track.lastCheckAt)}
-            </p>
+            {distanceOld ? null : (
+              <p className="mt-3 text-[11px] text-[#6B7280] dark:text-white/45">
+                {signalLabel(track)}
+                {" · "}
+                contato {formatClock(track.lastContactAt)}
+                {" · "}
+                GPS {formatClock(track.lastGpsAt)}
+                {" · "}
+                consulta {formatClock(track.lastCheckAt)}
+              </p>
+            )}
             <p className="mt-1 text-[11px] text-[#6B7280] dark:text-white/45">
               Raio da violação{" "}
               <span className="tabular-nums text-[#1B2A41] dark:text-white/80">
@@ -558,9 +580,23 @@ function formatClock(value: string | null) {
   }).format(date);
 }
 
+function actionLabel(track: OperationsTrack) {
+  if (track.signal === "no_signal") {
+    return "O celular da vítima parou de se comunicar. Pode estar sem internet ou desligado. Ligue para ela e peça para ligar o aparelho e a internet.";
+  }
+  if (track.locationGap === "CLOCK_SKEW") {
+    return "O celular está se comunicando, mas o relógio parece atrasado. Ligue para a vítima e peça para ativar data e hora automáticas.";
+  }
+  if (track.signal === "no_background") {
+    return "O celular está se comunicando, mas não pode usar a localização com a tela bloqueada. Ligue para a vítima e peça para abrir o Ampara e permitir a localização o tempo todo.";
+  }
+  return "O celular está se comunicando, mas a posição recebida não foi aceita.";
+}
+
 function signalLabel(track: OperationsTrack) {
   if (track.signal === "no_signal") return "Sem comunicação";
-  if (track.signal === "stale_gps") return "GPS desatualizado";
+  if (track.locationGap === "CLOCK_SKEW") return "Relógio do celular divergente";
+  if (track.signal === "stale_gps") return "Posição desatualizada";
   if (track.signal === "no_background") return "Sem segundo plano";
   if (!track.distanceFresh) return "Distância não confirmada";
   return "Acompanhamento em dia";
@@ -570,11 +606,17 @@ function marginLabel(track: OperationsTrack) {
   if (track.signal === "no_signal") {
     return "O celular da vítima parou de se comunicar. Pode estar sem internet ou desligado. Entre em contato com ela e peça para ligar o aparelho e a internet.";
   }
+  if (track.locationGap === "CLOCK_SKEW") {
+    return "O celular está se comunicando, mas o relógio parece atrasado. Ligue para a vítima e peça para ativar data e hora automáticas.";
+  }
   if (track.signal === "stale_gps") {
-    return "O celular da vítima está sem localização. Ligue para ela e peça para ligar a localização do celular.";
+    return "O celular está se comunicando, mas a posição recebida não foi aceita.";
   }
   if (track.signal === "no_background") {
     return "O celular da vítima não pode usar a localização com a tela bloqueada. Ligue para ela e peça para abrir o Ampara e permitir a localização o tempo todo.";
+  }
+  if (!track.distanceFresh) {
+    return "A última distância não está confirmada e não vale como distância atual.";
   }
   if (track.lastDistanceM == null) return "Sem posição recente do preso";
   const distance = Math.round(track.lastDistanceM);

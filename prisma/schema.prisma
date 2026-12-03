@@ -56,6 +56,13 @@ enum LookupStatus {
   FAILED
 }
 
+enum LocationGap {
+  NONE
+  STALE
+  TRANSMISSION_DELAY
+  CLOCK_SKEW
+}
+
 enum AuditAction {
   USER_LOGIN
   USER_LOGOUT
@@ -237,6 +244,11 @@ model ProtectionOrder {
   lastGpsAt           DateTime?
   /// Aparelho avisou que a localização está desligada. Uma coordenada aceita limpa.
   gpsOffAt            DateTime?
+  /// Por que a última posição deixou de ser aceita. NONE quando a posição atual vale.
+  locationGap         LocationGap           @default(NONE)
+  /// Desvio do horário civil (servidor − aparelho), só com ida e volta curta.
+  deviceClockOffsetMs Int?
+  deviceClockObservedAt DateTime?
   /// Posição atual do app, só em medida simulada. Um ponto, substituído a cada ciclo.
   simVictimLatitude   Float?
   simVictimLongitude  Float?

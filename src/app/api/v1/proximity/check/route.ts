@@ -35,6 +35,13 @@ export async function POST(request: Request) {
       longitude: body.longitude,
       accuracyMeters: body.accuracyMeters,
       recordedAt: body.recordedAt,
+      deviceTime: body.deviceTime,
+      fixAgeMs: body.fixAgeMs,
+      fixAgeUncertaintyMs: body.fixAgeUncertaintyMs,
+      fixAgeBasis: body.fixAgeBasis,
+      echoServerTime: body.echoServerTime,
+      echoDeviceTime: body.echoDeviceTime,
+      rttMs: body.rttMs,
       appState: body.appState,
       meta,
     });
