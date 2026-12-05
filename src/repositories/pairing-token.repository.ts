@@ -18,8 +18,11 @@ export async function createPairingToken(data: {
   });
 }
 
-export async function findPairingTokenByHash(tokenHash: string) {
-  return prisma.pairingToken.findUnique({
+export async function findPairingTokenByHash(
+  tokenHash: string,
+  client: Prisma.TransactionClient | typeof prisma = prisma,
+) {
+  return client.pairingToken.findUnique({
     where: { tokenHash },
     include: {
       protectionOrder: {

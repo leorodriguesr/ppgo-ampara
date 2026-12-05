@@ -12,8 +12,11 @@ export type CreateAuditLogInput = {
   metadata?: Prisma.InputJsonValue;
 };
 
-export async function createAuditLog(input: CreateAuditLogInput) {
-  return prisma.auditLog.create({
+export async function createAuditLog(
+  input: CreateAuditLogInput,
+  db: Prisma.TransactionClient | typeof prisma = prisma,
+) {
+  return db.auditLog.create({
     data: {
       actorUserId: input.actorUserId ?? null,
       actorType: input.actorType,

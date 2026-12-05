@@ -1,6 +1,9 @@
+import type { Prisma, PrismaClient } from "@/generated/prisma/client";
+
 import { hashToken } from "@/lib/crypto";
 import { isTransientDatabaseError } from "@/lib/db-transient";
 import { AppError, UnauthorizedError } from "@/lib/errors";
+import { prisma } from "@/lib/prisma";
 import {
   findActiveDeviceByTokenHash,
   touchDeviceLastSeen,
@@ -8,15 +11,17 @@ import {
 } from "@/repositories/device.repository";
 import { ensureProtectionOrderNotExpired } from "@/services/protection-order-expiry";
 
-async function findActiveDevice(tokenHash: string) {
+type DeviceAuthDb = PrismaClient | Prisma.TransactionClient;
+
+async function findActiveDevice(tokenHash: string, db: DeviceAuthDb) {
   try {
-    const device = await findActiveDeviceByTokenHash(tokenHash);
+    const device = await findActiveDeviceByTokenHash(tokenHash, db);
     if (device) return device;
   } catch (error) {
     if (!isTransientDatabaseError(error)) throw error;
   }
 
-  return findActiveDeviceByTokenHash(tokenHash);
+  return findActiveDeviceByTokenHash(tokenHash, db);
 }
 
 /**
@@ -25,6 +30,7 @@ async function findActiveDevice(tokenHash: string) {
  */
 export async function requireDeviceAuth(
   request: Request,
+  db: DeviceAuthDb = prisma,
 ): Promise<ActiveDeviceWithOrder> {
   const header = request.headers.get("authorization");
   if (!header?.toLowerCase().startsWith("bearer ")) {
@@ -36,7 +42,7 @@ export async function requireDeviceAuth(
     throw new UnauthorizedError("Token de dispositivo inválido");
   }
 
-  const device = await findActiveDevice(hashToken(token));
+  const device = await findActiveDevice(hashToken(token), db);
   if (!device) {
     throw new AppError(
       "DEVICE_UNAUTHORIZED",

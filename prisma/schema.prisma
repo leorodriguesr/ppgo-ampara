@@ -83,6 +83,10 @@ enum AuditAction {
   ALERT_RESOLVED
   EXTERNAL_API_ERROR
   EMERGENCY_TRIGGERED
+  FIELD_OFFICER_CREATED
+  FIELD_OFFICER_UPDATED
+  FIELD_OFFICER_REMOVED
+  FIELD_OFFICER_ROUTE
 }
 
 // ─────────────────────────────────────────────
@@ -107,6 +111,7 @@ model User {
   createdVictims          Victim[]          @relation("VictimCreatedBy")
   createdInmates          Inmate[]          @relation("InmateCreatedBy")
   createdProtectionOrders ProtectionOrder[] @relation("OrderCreatedBy")
+  createdFieldOfficers    FieldOfficer[]    @relation("FieldOfficerCreatedBy")
   auditLogs               AuditLog[]        @relation("AuditActor")
   violationReviews        ViolationReview[] @relation("ViolationReviewedBy")
 
@@ -265,8 +270,10 @@ model ProtectionOrder {
   devices         Device[]
   victimLocations VictimLocation[]
   alerts           Alert[]
-  trackingPoints   TrackingPoint[]
-  violationReviews ViolationReview[]
+  trackingPoints      TrackingPoint[]
+  violationReviews    ViolationReview[]
+  officerTrackPoints  FieldOfficerTrackPoint[]
+  pursuitInmatePoints PursuitInmatePoint[]
 
   @@index([status])
   @@index([victimId])
@@ -426,6 +433,129 @@ model TrackingPoint {
   @@index([protectionOrderId, recordedAt])
   @@index([recordedAt])
   @@map("tracking_point")
+}
+
+/// Policial de rua. A posição é um ponto só, substituído a cada envio.
+/// Um aparelho ACTIVE por policial fica garantido por índice único parcial.
+model FieldOfficer {
+  id                String    @id @default(cuid())
+  publicId          String    @unique @default(cuid())
+  fullName          String
+  phone             String?
+  radiusMeters      Int
+  removedAt         DateTime?
+  latitude          Float?
+  longitude         Float?
+  accuracyMeters    Float?
+  recordedAt        DateTime?
+  receivedAt        DateTime?
+  lastContactAt     DateTime?
+  gpsOffAt          DateTime?
+  backgroundEnabled         Boolean?
+  routeSlotAt               DateTime?
+  routeSuccessAt            DateTime?
+  /// Início confirmado no servidor. O cálculo da rota não preenche este campo.
+  routeStartedAt            DateTime?
+  routeOriginLatitude       Float?
+  routeOriginLongitude      Float?
+  routeDestinationLatitude  Float?
+  routeDestinationLongitude Float?
+  routeTarget               String?
+  routeOccurrencePublicId   String?
+  routeDistanceMeters       Int?
+  routeDurationSeconds      Int?
+  routePoints               Json?
+  createdById               String
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  createdBy     User                        @relation("FieldOfficerCreatedBy", fields: [createdById], references: [id])
+  pairingTokens FieldOfficerPairingToken[]
+  devices       FieldOfficerDevice[]
+  trackPoints   FieldOfficerTrackPoint[]
+
+  @@index([createdById])
+  @@index([removedAt])
+  @@map("field_officer")
+}
+
+enum FieldSupportPhase {
+  NEARBY
+  PURSUIT
+}
+
+/// Percurso do policial ligado a uma medida. NEARBY é quem está vendo a violação.
+/// PURSUIT é quem gerou a rota e pode continuar depois que ela acaba.
+model FieldOfficerTrackPoint {
+  id                String            @id @default(cuid())
+  fieldOfficerId    String
+  protectionOrderId String
+  latitude          Float
+  longitude         Float
+  recordedAt        DateTime
+  phase             FieldSupportPhase
+
+  fieldOfficer    FieldOfficer    @relation(fields: [fieldOfficerId], references: [id], onDelete: Cascade)
+  protectionOrder ProtectionOrder @relation(fields: [protectionOrderId], references: [id], onDelete: Cascade)
+
+  @@index([protectionOrderId, recordedAt])
+  @@index([fieldOfficerId, protectionOrderId, recordedAt])
+  @@map("field_officer_track_point")
+}
+
+/// Posição do preso gravada enquanto algum policial segue a rota depois da violação.
+model PursuitInmatePoint {
+  id                String   @id @default(cuid())
+  protectionOrderId String
+  latitude          Float
+  longitude         Float
+  recordedAt        DateTime
+
+  protectionOrder ProtectionOrder @relation(fields: [protectionOrderId], references: [id], onDelete: Cascade)
+
+  @@index([protectionOrderId, recordedAt])
+  @@map("pursuit_inmate_point")
+}
+
+model FieldOfficerPairingToken {
+  id             String             @id @default(cuid())
+  fieldOfficerId String
+  tokenHash      String             @unique
+  status         PairingTokenStatus @default(PENDING)
+  expiresAt      DateTime
+  redeemedAt     DateTime?
+  createdById    String?
+  createdAt      DateTime           @default(now())
+
+  fieldOfficer FieldOfficer @relation(fields: [fieldOfficerId], references: [id])
+
+  @@index([fieldOfficerId, status])
+  @@index([expiresAt])
+  @@map("field_officer_pairing_token")
+}
+
+model FieldOfficerDevice {
+  id                String       @id @default(cuid())
+  publicId          String       @unique @default(cuid())
+  fieldOfficerId    String
+  status            DeviceStatus @default(ACTIVE)
+  platform          String
+  deviceBrand       String?
+  deviceModel       String?
+  pushToken         String?
+  deviceTokenHash   String       @unique
+  appVersion        String?
+  lastSeenAt        DateTime?
+  backgroundEnabled Boolean?
+  pairedAt          DateTime     @default(now())
+  revokedAt         DateTime?
+  createdAt         DateTime     @default(now())
+  updatedAt         DateTime     @updatedAt
+
+  fieldOfficer FieldOfficer @relation(fields: [fieldOfficerId], references: [id])
+
+  @@index([fieldOfficerId, status])
+  @@map("field_officer_device")
 }
 
 model AuditLog {

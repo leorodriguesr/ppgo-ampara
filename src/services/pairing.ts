@@ -1,5 +1,6 @@
 import { headers } from "next/headers";
 
+import type { PrismaClient } from "@/generated/prisma/client";
 import { rateLimitsConfig } from "@/config/rate-limits";
 import { retentionConfig } from "@/config/retention";
 import { getAppOrigin } from "@/config/sistema";
@@ -27,6 +28,7 @@ import {
   ensureProtectionOrderNotExpired,
   isViolationOpen,
 } from "@/services/protection-order-expiry";
+import { redeemFieldOfficerPairingService } from "@/services/field-officer-pairing";
 import { writeAuditLog } from "@/services/write-audit-log";
 
 type AuditMeta = {
@@ -180,14 +182,15 @@ export async function revokePairingTokensService(
 export async function redeemPairingService(
   input: RedeemPairingInput,
   meta?: AuditMeta,
+  db: PrismaClient = prisma,
 ) {
   assertRedeemRateLimit(meta?.ip);
 
   const tokenHash = hashToken(input.token);
-  const pairingToken = await findPairingTokenByHash(tokenHash);
+  const pairingToken = await findPairingTokenByHash(tokenHash, db);
 
   if (!pairingToken) {
-    throw new AppError("TOKEN_INVALID", "Token de pareamento inválido", 401);
+    return redeemFieldOfficerPairingService(input, meta, db);
   }
 
   if (pairingToken.status === "REDEEMED") {
@@ -202,7 +205,7 @@ export async function redeemPairingService(
   }
 
   if (pairingToken.expiresAt.getTime() <= Date.now()) {
-    await markPairingTokenExpired(pairingToken.id);
+    await markPairingTokenExpired(pairingToken.id, db);
     throw new AppError("TOKEN_EXPIRED", "Token de pareamento expirado", 410);
   }
 
@@ -221,7 +224,7 @@ export async function redeemPairingService(
   const deviceTokenHash = hashToken(deviceToken);
   const previousStatus = order.status;
 
-  const device = await prisma.$transaction(async (tx) => {
+  const device = await db.$transaction(async (tx) => {
     await markPairingTokenRedeemed(pairingToken.id, tx);
 
     const revoked = await revokeActiveDevices(order.id, tx);
@@ -250,51 +253,60 @@ export async function redeemPairingService(
   });
 
   if (device.revokedCount > 0) {
-    await writeAuditLog({
-      actorType: "SYSTEM",
-      action: "DEVICE_REVOKED",
-      entityType: "ProtectionOrder",
-      entityId: order.id,
-      ip: meta?.ip,
-      userAgent: meta?.userAgent,
-      metadata: {
-        publicId: order.publicId,
-        revokedCount: device.revokedCount,
-        reason: "replaced_by_new_pairing",
+    await writeAuditLog(
+      {
+        actorType: "SYSTEM",
+        action: "DEVICE_REVOKED",
+        entityType: "ProtectionOrder",
+        entityId: order.id,
+        ip: meta?.ip,
+        userAgent: meta?.userAgent,
+        metadata: {
+          publicId: order.publicId,
+          revokedCount: device.revokedCount,
+          reason: "replaced_by_new_pairing",
+        },
       },
-    });
+      db,
+    );
   }
 
-  await writeAuditLog({
-    actorType: "DEVICE",
-    action: "PAIRING_TOKEN_REDEEMED",
-    entityType: "PairingToken",
-    entityId: pairingToken.id,
-    ip: meta?.ip,
-    userAgent: meta?.userAgent,
-    metadata: {
-      protectionOrderId: order.id,
-      publicId: order.publicId,
-      devicePublicId: device.created.publicId,
-      platform: input.platform,
-    },
-  });
-
-  if (previousStatus !== "ACTIVE") {
-    await writeAuditLog({
-      actorType: "SYSTEM",
-      action: "PROTECTION_ORDER_STATUS_CHANGED",
-      entityType: "ProtectionOrder",
-      entityId: order.id,
+  await writeAuditLog(
+    {
+      actorType: "DEVICE",
+      action: "PAIRING_TOKEN_REDEEMED",
+      entityType: "PairingToken",
+      entityId: pairingToken.id,
       ip: meta?.ip,
       userAgent: meta?.userAgent,
       metadata: {
+        protectionOrderId: order.id,
         publicId: order.publicId,
-        from: previousStatus,
-        to: "ACTIVE",
-        reason: "pairing_redeemed",
+        devicePublicId: device.created.publicId,
+        platform: input.platform,
       },
-    });
+    },
+    db,
+  );
+
+  if (previousStatus !== "ACTIVE") {
+    await writeAuditLog(
+      {
+        actorType: "SYSTEM",
+        action: "PROTECTION_ORDER_STATUS_CHANGED",
+        entityType: "ProtectionOrder",
+        entityId: order.id,
+        ip: meta?.ip,
+        userAgent: meta?.userAgent,
+        metadata: {
+          publicId: order.publicId,
+          from: previousStatus,
+          to: "ACTIVE",
+          reason: "pairing_redeemed",
+        },
+      },
+      db,
+    );
   }
 
   return {

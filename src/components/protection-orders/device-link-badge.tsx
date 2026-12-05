@@ -45,14 +45,62 @@ const DEVICE_LINK_ORDER: DeviceLink[] = [
   "no_background",
 ];
 
-export function DeviceLinkBadge({ link }: { link: DeviceLink | null }) {
+export type DeviceLinkText = {
+  label: string;
+  hint: string;
+};
+
+export const FIELD_OFFICER_DEVICE_LINK_TEXT: Record<DeviceLink, DeviceLinkText> = {
+  paired: {
+    label: "Pareado",
+    hint: "O celular está vinculado e enviando contato e posição recentes.",
+  },
+  unpaired: {
+    label: "Despareado",
+    hint: "Nenhum celular está vinculado a este policial.",
+  },
+  no_signal: {
+    label: "Sem sinal",
+    hint: "O celular está vinculado, mas parou de falar com o sistema. A última posição conhecida não define a área de atuação.",
+  },
+  no_position: {
+    label: "Sem posição",
+    hint: "O celular responde, mas não envia uma coordenada recente.",
+  },
+  no_background: {
+    label: "Sem segundo plano",
+    hint: "O celular responde, mas a localização com a tela bloqueada está negada.",
+  },
+};
+
+function linkCopy(
+  link: DeviceLink,
+  text?: Partial<Record<DeviceLink, DeviceLinkText>>,
+) {
+  const base = DEVICE_LINK_COPY[link];
+  const custom = text?.[link];
+  if (!custom) return base;
+  return { ...base, label: custom.label, hint: custom.hint };
+}
+
+export function DeviceLinkBadge({
+  link,
+  text,
+}: {
+  link: DeviceLink | null;
+  text?: Partial<Record<DeviceLink, DeviceLinkText>>;
+}) {
   if (!link) return <span className="text-[#9CA3AF]">—</span>;
 
-  const copy = DEVICE_LINK_COPY[link];
+  const copy = linkCopy(link, text);
   return <span className={`font-medium ${copy.className}`}>{copy.label}</span>;
 }
 
-export function DeviceLinkColumnInfo() {
+export function DeviceLinkColumnInfo({
+  text,
+}: {
+  text?: Partial<Record<DeviceLink, DeviceLinkText>>;
+} = {}) {
   const tipId = useId();
   const buttonRef = useRef<HTMLButtonElement>(null);
   const tipRef = useRef<HTMLDivElement>(null);
@@ -146,7 +194,7 @@ export function DeviceLinkColumnInfo() {
             >
               <ul className="space-y-2">
                 {DEVICE_LINK_ORDER.map((key) => {
-                  const copy = DEVICE_LINK_COPY[key];
+                  const copy = linkCopy(key, text);
                   return (
                     <li key={key}>
                       <span className={`font-medium ${copy.className}`}>

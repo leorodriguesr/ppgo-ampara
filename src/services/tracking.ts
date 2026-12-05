@@ -1,5 +1,9 @@
 import { trackingConfig } from "@/config/tracking";
 import { shouldStoreTrackingPoint } from "@/services/tracking-plan";
+import {
+  deleteReportSupport,
+  listReportSupport,
+} from "@/services/field-support-track";
 import type { TrackingZone, ViolationRuling } from "@/generated/prisma/client";
 import { haversineDistanceMeters } from "@/lib/geo";
 import {
@@ -509,6 +513,7 @@ export async function deleteTrackingReport(params: {
     from: range.from,
     to: range.to,
   });
+  await deleteReportSupport(params.orderId, range.from, range.to);
   return { deleted: result.count };
 }
 
@@ -533,8 +538,11 @@ export async function getTrackingReport(params: {
       order: null,
       points: [],
       narrative: [],
+      support: { officers: [], inmate: [] },
     };
   }
+
+  const support = await listReportSupport(params.orderId, range.from, range.to);
 
   return {
     from: range.fromDay,
@@ -564,6 +572,7 @@ export async function getTrackingReport(params: {
       },
     })),
     narrative: buildNarrative(points),
+    support,
   };
 }
 

@@ -8,6 +8,7 @@ import { ArrowLeft, Download, Minus, Pause, Play, Plus } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { downloadTrackingReport } from "@/lib/tracking-report-pdf";
+import type { ReportSupport } from "@/components/tracking/tracking-map";
 import { cn } from "@/lib/utils";
 
 const TrackingMap = dynamic(
@@ -44,6 +45,7 @@ type DetailResponse = {
     victim: { latitude: number; longitude: number } | null;
     inmate: { latitude: number; longitude: number } | null;
   }>;
+  support?: ReportSupport;
 };
 
 function dayLabel(value: string) {
@@ -89,9 +91,16 @@ export function TrackingDetail({ orderId }: { orderId: string }) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState<(typeof SPEEDS)[number]>(1);
+  const [showSupport, setShowSupport] = useState(false);
   const [downloading, setDownloading] = useState(false);
   const [downloadError, setDownloadError] = useState<string | null>(null);
   const points = data?.points ?? [];
+  const support = data?.support;
+  const supportAvailable = Boolean(
+    support &&
+      (support.officers.some((officer) => officer.points.length > 0) ||
+        support.inmate.length > 0),
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -177,6 +186,7 @@ export function TrackingDetail({ orderId }: { orderId: string }) {
         to: data.to,
         order: data.order,
         narrative: data.narrative,
+        support: showSupport ? data.support : undefined,
       });
     } catch (downloadFailure) {
       setDownloadError(
@@ -232,6 +242,22 @@ export function TrackingDetail({ orderId }: { orderId: string }) {
               : "Carregando…"}
           </p>
         </div>
+        <div className="flex items-center gap-3">
+        <label className="flex items-center gap-2 text-sm text-[#1B2A41]">
+          <input
+            type="checkbox"
+            className="size-4 accent-[#0F766E]"
+            checked={showSupport}
+            disabled={!supportAvailable}
+            onChange={(event) => setShowSupport(event.target.checked)}
+          />
+          <span>
+            Apoio policial
+            <span className="block text-xs font-normal text-[#6B7280]">
+              Presença no raio e percurso dos policiais em acompanhamento.
+            </span>
+          </span>
+        </label>
         <Button
           type="button"
           variant="outline"
@@ -242,6 +268,7 @@ export function TrackingDetail({ orderId }: { orderId: string }) {
           <Download className="size-4" />
           {downloading ? "Gerando…" : "Baixar relatório"}
         </Button>
+        </div>
       </div>
 
       {error ? <p className="text-sm text-[#C62828]">{error}</p> : null}
@@ -254,6 +281,7 @@ export function TrackingDetail({ orderId }: { orderId: string }) {
             selectedId={selectedId}
             playing={playing}
             speed={speed}
+            support={showSupport ? (support ?? null) : null}
             onCheckpoint={setSelectedId}
             onPlaybackEnd={() => setPlaying(false)}
           />

@@ -16,6 +16,7 @@ import {
   shouldPersistVictimFix,
   stateAfterAbsence,
   victimFixProblem,
+  refreshMsWhilePursuit,
   zoneFromLookup,
   zoneOnBoard,
 } from "./proximity-policy";
@@ -84,6 +85,11 @@ describe("lista do acompanhamento", () => {
     assert.equal(zoneOnBoard("watch", "ok"), "watch");
     assert.equal(zoneOnBoard("violation", "stale_gps"), "violation");
     assert.equal(zoneOnBoard("clear", "no_signal"), "clear");
+  });
+
+  it("busca de novo no ritmo da violação só enquanto a rota está ativa", () => {
+    assert.equal(refreshMsWhilePursuit(true, 45_000), 5_000);
+    assert.equal(refreshMsWhilePursuit(false, 45_000), 45_000);
   });
 });
 

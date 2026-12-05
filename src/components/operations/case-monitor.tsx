@@ -5,10 +5,19 @@ import Link from "next/link";
 import dynamic from "next/dynamic";
 import { MapPin, Phone } from "lucide-react";
 
-import { ThemeToggle } from "@/components/layout/theme-toggle";
-import { monitoringIntervals } from "@/services/proximity-policy";
+import {
+  monitoringIntervals,
+  refreshMsWhilePursuit,
+} from "@/services/proximity-policy";
+import { useTheme } from "@/providers/theme-provider";
 import { cn } from "@/lib/utils";
-import type { OperationsPoint, OperationsTrack } from "@/types/operations";
+import type {
+  OperationsOfficer,
+  OperationsOfficerTrail,
+  OperationsPoint,
+  OperationsPursuitLink,
+  OperationsTrack,
+} from "@/types/operations";
 
 const OperationsMap = dynamic(
   () =>
@@ -25,15 +34,15 @@ function formatDistance(meters: number | null) {
 }
 
 function caseRefreshMs(track: OperationsTrack | null) {
-  if (
+  const idle =
     track?.zone === "violation" ||
     track?.geofenceState === "PENDING_VIOLATION" ||
     track?.geofenceState === "PENDING_SAFE"
-  ) {
-    return monitoringIntervals.violationSeconds * 1000;
-  }
-  if (track?.zone === "watch") return monitoringIntervals.watchSeconds * 1000;
-  return monitoringIntervals.farSeconds * 1000;
+      ? monitoringIntervals.violationSeconds * 1000
+      : track?.zone === "watch"
+        ? monitoringIntervals.watchSeconds * 1000
+        : monitoringIntervals.farSeconds * 1000;
+  return refreshMsWhilePursuit(track?.supportPursuit === true, idle);
 }
 
 function situation(track: OperationsTrack) {
@@ -149,6 +158,9 @@ function formatClock(iso: string | null | undefined) {
 
 export function CaseMonitor({ orderId }: { orderId: string }) {
   const [track, setTrack] = useState<OperationsTrack | null>(null);
+  const [officers, setOfficers] = useState<OperationsOfficer[]>([]);
+  const [officerTrails, setOfficerTrails] = useState<OperationsOfficerTrail[]>([]);
+  const [pursuitLinks, setPursuitLinks] = useState<OperationsPursuitLink[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [reason, setReason] = useState("");
   const [acting, setActing] = useState(false);
@@ -156,6 +168,8 @@ export function CaseMonitor({ orderId }: { orderId: string }) {
   const [closedAlertId, setClosedAlertId] = useState<string | null>(null);
   const [lines, setLines] = useState<PositionLine[]>([]);
   const [freshId, setFreshId] = useState<string | null>(null);
+  const [showOfficers, setShowOfficers] = useState(false);
+  const { theme } = useTheme();
   const linesRef = useRef<HTMLDivElement>(null);
   const knownIdsRef = useRef<Set<string> | null>(null);
   const pendingRevealRef = useRef<string | null>(null);
@@ -169,7 +183,11 @@ export function CaseMonitor({ orderId }: { orderId: string }) {
         const res = await fetch(`/api/v1/operations/tracks/${orderId}`, {
           credentials: "include",
         });
-        const data = (await res.json().catch(() => ({}))) as OperationsTrack & {
+        const data = (await res.json().catch(() => ({}))) as {
+          track?: OperationsTrack;
+          officers?: OperationsOfficer[];
+          officerTrails?: OperationsOfficerTrail[];
+          pursuitLinks?: OperationsPursuitLink[];
           message?: string;
         };
         if (!res.ok) {
@@ -180,12 +198,19 @@ export function CaseMonitor({ orderId }: { orderId: string }) {
           );
         }
         if (!cancelled) {
-          setTrack(data);
+          setTrack(data.track ?? null);
+          setOfficers(data.officers ?? []);
+          setOfficerTrails(data.officerTrails ?? []);
+          setPursuitLinks(data.pursuitLinks ?? []);
           setError(null);
         }
       } catch (e) {
         if (!cancelled) {
           setError(e instanceof Error ? e.message : "Falha ao carregar o caso");
+          setTrack(null);
+          setOfficers([]);
+          setOfficerTrails([]);
+          setPursuitLinks([]);
         }
       }
     };
@@ -331,6 +356,10 @@ export function CaseMonitor({ orderId }: { orderId: string }) {
       <div className="absolute inset-0 z-0">
         <OperationsMap
           tracks={track ? [track] : []}
+          officers={officers}
+          officerTrails={officerTrails}
+          pursuitLinks={pursuitLinks}
+          showOfficers={showOfficers}
           focusOrderId={track?.orderId ?? null}
           focusTick={1}
           onSelect={() => undefined}
@@ -344,7 +373,28 @@ export function CaseMonitor({ orderId }: { orderId: string }) {
         Voltar ao mapa
       </Link>
       <div className="absolute top-4 right-4 z-[500] md:right-[396px]">
-        <ThemeToggle />
+        <button
+          type="button"
+          aria-pressed={showOfficers}
+          aria-label={showOfficers ? "Ocultar apoio policial" : "Mostrar apoio policial"}
+          onClick={() => setShowOfficers((current) => !current)}
+          className={cn(
+            "grid size-11 cursor-pointer place-items-center rounded-lg shadow-md ring-1",
+            showOfficers
+              ? "bg-[#0F766E] text-white ring-[#0F766E] hover:bg-[#0C615B]"
+              : "bg-white text-[#1B2A41] ring-[#D8DEE6] hover:bg-[#F4F6F8] dark:bg-[#262626] dark:text-white dark:ring-white/15 dark:hover:bg-[#303030]",
+          )}
+        >
+          <img
+            src={
+              theme === "dark" || showOfficers
+                ? "/icons/viatura-branca.png?v=2"
+                : "/icons/viatura-preta.png?v=2"
+            }
+            alt=""
+            className="size-6 object-contain"
+          />
+        </button>
       </div>
 
       <aside className="absolute inset-x-3 bottom-3 z-[500] flex h-[58vh] flex-col overflow-hidden rounded-lg bg-white/95 text-[#1B2A41] ring-1 ring-[#D8DEE6] backdrop-blur-sm md:inset-x-auto md:top-4 md:right-0 md:bottom-3 md:h-auto md:w-[380px] md:rounded-l-lg md:rounded-r-none dark:bg-[#262626]/95 dark:text-white dark:ring-white/12">

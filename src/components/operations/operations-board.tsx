@@ -3,13 +3,22 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import { ArrowUpRight, MapPin, Menu, Phone } from "lucide-react";
+import { ArrowUpRight, MapPin, Menu, Phone, UserRound } from "lucide-react";
 
 import { PoliciaPenalMark } from "@/components/brand/policia-penal-mark";
 import { useOpenMapMenu } from "@/components/layout/map-chrome";
-import { ThemeToggle } from "@/components/layout/theme-toggle";
-import { monitoringIntervals } from "@/services/proximity-policy";
-import type { OperationsPoint, OperationsTrack } from "@/types/operations";
+import { useTheme } from "@/providers/theme-provider";
+import {
+  monitoringIntervals,
+  refreshMsWhilePursuit,
+} from "@/services/proximity-policy";
+import type {
+  OperationsOfficer,
+  OperationsOfficerTrail,
+  OperationsPoint,
+  OperationsPursuitLink,
+  OperationsTrack,
+} from "@/types/operations";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/providers/auth-provider";
 
@@ -23,6 +32,9 @@ const OperationsMap = dynamic(
 
 type BoardResponse = {
   tracks: OperationsTrack[];
+  officers?: OperationsOfficer[];
+  officerTrails?: OperationsOfficerTrail[];
+  pursuitLinks?: OperationsPursuitLink[];
   signals?: OperationsTrack[];
   violatingCount: number;
   watchCount: number;
@@ -76,24 +88,25 @@ function useMapPadding() {
 }
 
 function boardRefreshMs(tracks: OperationsTrack[] | undefined) {
-  if (
-    tracks?.some(
-      (track) =>
-        track.zone === "violation" ||
-        track.geofenceState === "PENDING_VIOLATION" ||
-        track.geofenceState === "PENDING_SAFE",
-    )
-  ) {
-    return monitoringIntervals.violationSeconds * 1000;
-  }
-  if (tracks?.some((track) => track.zone === "watch")) {
-    return monitoringIntervals.watchSeconds * 1000;
-  }
-  return monitoringIntervals.farSeconds * 1000;
+  const idle = tracks?.some(
+    (track) =>
+      track.zone === "violation" ||
+      track.geofenceState === "PENDING_VIOLATION" ||
+      track.geofenceState === "PENDING_SAFE",
+  )
+    ? monitoringIntervals.violationSeconds * 1000
+    : tracks?.some((track) => track.zone === "watch")
+      ? monitoringIntervals.watchSeconds * 1000
+      : monitoringIntervals.farSeconds * 1000;
+  return refreshMsWhilePursuit(
+    tracks?.some((track) => track.supportPursuit) ?? false,
+    idle,
+  );
 }
 
 export function OperationsBoard() {
   const { authData } = useAuth();
+  const { theme } = useTheme();
   const user = authData.user;
   const openMenu = useOpenMapMenu();
   const mapPadding = useMapPadding();
@@ -104,6 +117,9 @@ export function OperationsBoard() {
   );
   const [focus, setFocus] = useState<{ id: string; tick: number } | null>(null);
   const [freshViolations, setFreshViolations] = useState<OperationsTrack[]>([]);
+  const [showOfficers, setShowOfficers] = useState(false);
+  const [showVictims, setShowVictims] = useState(false);
+  const [selectedOfficerId, setSelectedOfficerId] = useState<string | null>(null);
   const knownViolations = useRef<Set<string> | null>(null);
   const clock = useClock();
   const refreshMs = boardRefreshMs(board?.tracks);
@@ -117,7 +133,7 @@ export function OperationsBoard() {
 
     const load = async () => {
       try {
-        const res = await fetch("/api/v1/operations/board", {
+        const res = await fetch("/api/v1/operations/board?scope=all", {
           credentials: "include",
         });
         const data = (await res.json().catch(() => ({}))) as BoardResponse & {
@@ -173,6 +189,20 @@ export function OperationsBoard() {
     [tracks],
   );
   const silent = board?.signals ?? [];
+  const mapTracks = useMemo(() => {
+    if (showVictims) return tracks.filter((track) => track.victim.location);
+    return [
+      ...tracks.filter((track) => track.zone !== "clear" || track.supportPursuit),
+      ...silent.filter(
+        (track) =>
+          track.victim.location &&
+          !tracks.some(
+            (visible) =>
+              visible.orderId === track.orderId && visible.zone !== "clear",
+          ),
+      ),
+    ];
+  }, [showVictims, silent, tracks]);
   const violationCount = board?.violatingCount ?? 0;
   const watchCount = board?.watchCount ?? 0;
   const silentCount = board?.silentCount ?? silent.length;
@@ -219,21 +249,22 @@ export function OperationsBoard() {
     <div className="relative h-svh w-full overflow-hidden bg-[#E8EAED] dark:bg-[#262626]">
       <div className="absolute inset-0 z-0">
         <OperationsMap
-          tracks={[
-            ...tracks.filter((track) => track.zone !== "clear"),
-            ...silent.filter(
-              (track) =>
-                track.victim.location &&
-                !tracks.some(
-                  (visible) =>
-                    visible.orderId === track.orderId && visible.zone !== "clear",
-                ),
-            ),
-          ]}
+          tracks={mapTracks}
           focusOrderId={focus?.id ?? null}
           focusTick={focus?.tick ?? 0}
+          officers={board?.officers ?? []}
+          officerTrails={board?.officerTrails ?? []}
+          pursuitLinks={board?.pursuitLinks ?? []}
+          showOfficers={showOfficers}
+          showAllVictims={showVictims}
+          selectedOfficerId={selectedOfficerId}
           padding={mapPadding}
           onSelect={focusTrack}
+          onSelectOfficer={(officerId) =>
+            setSelectedOfficerId((current) =>
+              current === officerId ? null : officerId,
+            )
+          }
           onOpen={(orderId) => {
             window.open(
               `/acompanhamento/${orderId}`,
@@ -252,7 +283,53 @@ export function OperationsBoard() {
 
       {user ? (
         <div className="absolute top-4 right-4 z-[500] flex items-center gap-2 md:right-[356px]">
-          <ThemeToggle />
+          <button
+            type="button"
+            aria-pressed={showOfficers}
+            aria-label={
+              showOfficers
+                ? "Ocultar apoio policial"
+                : "Mostrar apoio policial"
+            }
+            onClick={() => {
+              setShowOfficers((current) => !current);
+              setSelectedOfficerId(null);
+            }}
+            className={cn(
+              "grid size-11 cursor-pointer place-items-center rounded-lg shadow-md ring-1",
+              showOfficers
+                ? "bg-[#0F766E] text-white ring-[#0F766E] hover:bg-[#0C615B]"
+                : "bg-white text-[#1B2A41] ring-[#D8DEE6] hover:bg-[#F4F6F8] dark:bg-[#262626] dark:text-white dark:ring-white/15 dark:hover:bg-[#303030]",
+            )}
+          >
+            <img
+              src={
+                theme === "dark" || showOfficers
+                  ? "/icons/viatura-branca.png?v=2"
+                  : "/icons/viatura-preta.png?v=2"
+              }
+              alt=""
+              className="size-6 object-contain"
+            />
+          </button>
+          <button
+            type="button"
+            aria-pressed={showVictims}
+            aria-label={
+              showVictims
+                ? "Ocultar as demais vítimas"
+                : "Mostrar a localização de todas as vítimas"
+            }
+            onClick={() => setShowVictims((current) => !current)}
+            className={cn(
+              "grid size-11 cursor-pointer place-items-center rounded-lg shadow-md ring-1",
+              showVictims
+                ? "bg-[#4F7EAE] text-white ring-[#4F7EAE] hover:bg-[#426E9C]"
+                : "bg-white text-[#1B2A41] ring-[#D8DEE6] hover:bg-[#F4F6F8] dark:bg-[#262626] dark:text-white dark:ring-white/15 dark:hover:bg-[#303030]",
+            )}
+          >
+            <UserRound className="size-5" />
+          </button>
           <button
             type="button"
             aria-label="Abrir menu"

@@ -16,12 +16,21 @@ import {
 import { cn } from "@/lib/utils";
 import type { AppRole } from "@/lib/rbac";
 
-type NavTone = "blue" | "gold" | "green" | "rose" | "indigo" | "bronze" | "teal" | "violet";
+type NavTone =
+  | "blue"
+  | "sky"
+  | "gold"
+  | "green"
+  | "rose"
+  | "indigo"
+  | "bronze"
+  | "teal"
+  | "violet";
 
 type NavItem = {
   href: string;
   label: string;
-  icon: React.ComponentType<{ className?: string }>;
+  icon?: React.ComponentType<{ className?: string }>;
   tone: NavTone;
   roles?: AppRole[];
 };
@@ -36,6 +45,13 @@ const TONE: Record<
     chipActive:
       "bg-[#1565A8] text-white ring-[#1565A8] dark:bg-[#1565A8] dark:text-white dark:ring-[#8EC4EF]/40",
     bar: "bg-[#1565A8]",
+  },
+  sky: {
+    row: "bg-[#6E94B8]/12 dark:bg-[#6E94B8]/16",
+    chip: "bg-[#E7F0F6] text-[#5E84A4] ring-[#6E94B8]/20 group-hover:bg-[#D9E7F2] dark:bg-[#6E94B8]/18 dark:text-[#B7D0E4] dark:ring-[#B7D0E4]/25",
+    chipActive:
+      "bg-[#6E94B8] text-white ring-[#6E94B8] dark:bg-[#6E94B8] dark:text-white dark:ring-[#B7D0E4]/40",
+    bar: "bg-[#6E94B8]",
   },
   gold: {
     row: "bg-[#E3B106]/14 dark:bg-[#E3B106]/12",
@@ -109,13 +125,18 @@ const NAV_GROUPS: NavGroup[] = [
     id: "protection",
     label: "Cadastro",
     items: [
-      { href: "/vitimas", label: "Vítimas", icon: UserRound, tone: "rose" },
+      { href: "/vitimas", label: "Vítimas", icon: UserRound, tone: "sky" },
       { href: "/presos", label: "Presos", icon: Users, tone: "indigo" },
       {
         href: "/medidas-protetivas",
         label: "Medidas protetivas",
         icon: Scale,
         tone: "violet",
+      },
+      {
+        href: "/apoio-policial",
+        label: "Apoio Policial",
+        tone: "teal",
       },
     ],
   },
@@ -191,7 +212,15 @@ export function SidebarNav({ role, onNavigate }: SidebarNavProps) {
                       active ? tone.chipActive : tone.chip,
                     )}
                   >
-                    <Icon className="size-4" />
+                    {item.href === "/apoio-policial" ? (
+                      <img
+                        src="/icons/viatura.png?v=2"
+                        alt=""
+                        className="size-5 object-contain"
+                      />
+                    ) : Icon ? (
+                      <Icon className="size-4" />
+                    ) : null}
                   </span>
                   <span className="min-w-0 flex-1 truncate text-[13px] leading-tight font-medium">
                     {item.label}

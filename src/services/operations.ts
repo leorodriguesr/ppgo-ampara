@@ -1,6 +1,9 @@
+import type { Prisma, PrismaClient } from "@/generated/prisma/client";
+
 import { databaseNow } from "@/lib/database-clock";
 import { haversineDistanceMeters } from "@/lib/geo";
 import { prisma } from "@/lib/prisma";
+import { officerFixIsCurrent } from "@/services/field-officer-location";
 import {
   assessDeviceSignal,
   distanceIsCurrent,
@@ -9,8 +12,17 @@ import {
   zoneOnBoard,
   type DeviceSignal,
 } from "@/services/proximity-policy";
+import {
+  activeRouteLinks,
+  expireStaleFieldRoutes,
+  listBoardTrails,
+  listPostViolationPursuits,
+} from "@/services/field-support-track";
 import type {
+  OperationsOfficer,
+  OperationsOfficerTrail,
   OperationsPoint,
+  OperationsPursuitLink,
   OperationsTrack,
   OperationsZone,
 } from "@/types/operations";
@@ -228,10 +240,110 @@ function buildTracks(
   return tracks;
 }
 
+type BoardDb = PrismaClient | Prisma.TransactionClient;
+
+async function boardClock(db: BoardDb) {
+  const rows = await db.$queryRaw<Array<{ epochMs: number }>>`
+    SELECT (EXTRACT(EPOCH FROM now()) * 1000)::float8 AS "epochMs"
+  `;
+  const epochMs = Number(rows[0]?.epochMs);
+  if (!Number.isFinite(epochMs)) {
+    throw new Error("O banco não devolveu um horário válido");
+  }
+  return new Date(epochMs);
+}
+
+export async function listOperationsOfficers(
+  db: BoardDb = prisma,
+): Promise<OperationsOfficer[]> {
+  const [rows, now] = await Promise.all([
+    db.fieldOfficer.findMany({
+      where: {
+        removedAt: null,
+        latitude: { not: null },
+        longitude: { not: null },
+      },
+      select: {
+        id: true,
+        fullName: true,
+        radiusMeters: true,
+        latitude: true,
+        longitude: true,
+        accuracyMeters: true,
+        recordedAt: true,
+        lastContactAt: true,
+        gpsOffAt: true,
+      },
+    }),
+    boardClock(db),
+  ]);
+
+  return rows.flatMap((row) => {
+    if (row.latitude == null || row.longitude == null || !row.recordedAt) return [];
+    return {
+      id: row.id,
+      name: row.fullName,
+      radiusMeters: row.radiusMeters,
+      current: officerFixIsCurrent({
+        now,
+        lastContactAt: row.lastContactAt,
+        recordedAt: row.recordedAt,
+        accuracyMeters: row.accuracyMeters,
+        radiusMeters: row.radiusMeters,
+        gpsOffAt: row.gpsOffAt,
+      }),
+      latitude: row.latitude,
+      longitude: row.longitude,
+      recordedAt: row.recordedAt.toISOString(),
+    };
+  });
+}
+
+async function attachActiveRoutes(tracks: OperationsTrack[], now: Date) {
+  const routed = await prisma.fieldOfficer.findMany({
+    where: {
+      removedAt: null,
+      routeStartedAt: { not: null },
+      routeSuccessAt: { not: null },
+      routeOccurrencePublicId: { not: null },
+      routeTarget: { in: ["victim", "inmate"] },
+    },
+    select: {
+      id: true,
+      routeTarget: true,
+      routeOccurrencePublicId: true,
+      routeSuccessAt: true,
+      routeStartedAt: true,
+      lastContactAt: true,
+      recordedAt: true,
+    },
+  });
+  const pursuitLinks = activeRouteLinks({
+    now,
+    officers: routed,
+    orders: tracks.map((track) => ({
+      orderId: track.orderId,
+      publicId: track.publicId,
+      victim: track.victim.location,
+      inmate: track.inmate.location,
+    })),
+  });
+  const linked = new Set(pursuitLinks.map((link) => link.orderId));
+  return {
+    tracks: tracks.map((track) =>
+      linked.has(track.orderId) ? { ...track, supportPursuit: true } : track,
+    ),
+    pursuitLinks,
+  };
+}
+
 export async function getOperationsBoard(options?: {
   includeClear?: boolean;
 }): Promise<{
   tracks: OperationsTrack[];
+  officers: OperationsOfficer[];
+  officerTrails: OperationsOfficerTrail[];
+  pursuitLinks: OperationsPursuitLink[];
   violatingCount: number;
   watchCount: number;
   clearCount: number;
@@ -239,18 +351,54 @@ export async function getOperationsBoard(options?: {
   silentCount: number;
   signals: OperationsTrack[];
 }> {
-  const [orders, now] = await Promise.all([queryBoardOrders(), databaseNow()]);
-  const tracks = buildTracks(orders, now).map((track) => ({
-    ...track,
-    zone: zoneOnBoard(track.zone, track.signal),
-  }));
+  const now = await databaseNow();
+  await expireStaleFieldRoutes(now);
+  const [orders, officers, pursuits] = await Promise.all([
+    queryBoardOrders(),
+    listOperationsOfficers(),
+    listPostViolationPursuits(),
+  ]);
+  const pursuitByOrder = new Map(pursuits.map((pursuit) => [pursuit.orderId, pursuit]));
+  const anchored = buildTracks(orders, now).map((track) => {
+    const shown = {
+      ...track,
+      zone: zoneOnBoard(track.zone, track.signal),
+    };
+    const pursuit = pursuitByOrder.get(track.orderId);
+    if (!pursuit) return shown;
+    return {
+      ...shown,
+      supportPursuit: true,
+      inmate: {
+        ...shown.inmate,
+        location: pursuit.anchor,
+      },
+    };
+  });
+  const routed = await attachActiveRoutes(anchored, now);
+  const tracks = routed.tracks;
   const visible = options?.includeClear
     ? tracks
-    : tracks.filter((track) => track.zone !== "clear");
+    : tracks.filter((track) => track.zone !== "clear" || track.supportPursuit);
   const signals = tracks.filter((track) => track.signal !== "ok");
+  const postViolationOrderIds = new Set(
+    pursuits
+      .filter((pursuit) => pursuit.inmateRoute)
+      .map((pursuit) => pursuit.orderId),
+  );
+  const officerTrails = await listBoardTrails(
+    visible.map((track) => track.orderId),
+    postViolationOrderIds,
+  );
+  const pursuitLinks = routed.pursuitLinks.filter((link) =>
+    visible.some((track) => track.orderId === link.orderId),
+  );
 
   return {
     tracks: visible,
+    officers,
+    officerTrails,
+    pursuitLinks,
     violatingCount: tracks.filter((track) => track.zone === "violation").length,
     watchCount: tracks.filter((track) => track.zone === "watch").length,
     clearCount: tracks.filter((track) => track.zone === "clear").length,
@@ -261,13 +409,46 @@ export async function getOperationsBoard(options?: {
 }
 
 export async function getOperationsTrack(orderId: string) {
-  const [orders, now] = await Promise.all([
+  const now = await databaseNow();
+  await expireStaleFieldRoutes(now);
+  const [orders, officers, pursuits] = await Promise.all([
     queryBoardOrders(orderId),
-    databaseNow(),
+    listOperationsOfficers(),
+    listPostViolationPursuits(),
   ]);
-  const tracks = buildTracks(orders, now).map((track) => ({
-    ...track,
-    zone: zoneOnBoard(track.zone, track.signal),
-  }));
-  return tracks[0] ?? null;
+  const pursuitByOrder = new Map(pursuits.map((pursuit) => [pursuit.orderId, pursuit]));
+  const anchored = buildTracks(orders, now).map((track) => {
+    const shown = {
+      ...track,
+      zone: zoneOnBoard(track.zone, track.signal),
+    };
+    const pursuit = pursuitByOrder.get(track.orderId);
+    if (!pursuit) return shown;
+    return {
+      ...shown,
+      supportPursuit: true,
+      inmate: {
+        ...shown.inmate,
+        location: pursuit.anchor,
+      },
+    };
+  });
+  const routed = await attachActiveRoutes(anchored, now);
+  const track = routed.tracks[0] ?? null;
+  if (!track) return null;
+  const postViolationOrderIds = new Set(
+    pursuits
+      .filter((pursuit) => pursuit.inmateRoute)
+      .map((pursuit) => pursuit.orderId),
+  );
+  const officerTrails = await listBoardTrails(
+    [track.orderId],
+    postViolationOrderIds,
+  );
+  return {
+    track,
+    officers,
+    officerTrails,
+    pursuitLinks: routed.pursuitLinks.filter((link) => link.orderId === track.orderId),
+  };
 }

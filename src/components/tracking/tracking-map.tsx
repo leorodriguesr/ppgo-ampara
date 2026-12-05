@@ -4,6 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import type { Map as LeafletMap, LayerGroup } from "leaflet";
 import "leaflet/dist/leaflet.css";
 
+import { supportInmateDrawing, supportStoredLabel } from "@/lib/support-clock";
+
 type TrackPoint = {
   id: string;
   zone: "WATCH" | "VIOLATION" | "OUTSIDE";
@@ -19,13 +21,20 @@ function pathColor(zone: TrackPoint["zone"]) {
   return "#C47E00";
 }
 
-type LatLng = { latitude: number; longitude: number };
+type LatLng = { latitude: number; longitude: number; recordedAt?: string };
+
+export type ReportSupport = {
+  officers: Array<{ id: string; name: string; points: LatLng[] }>;
+  inmate: LatLng[];
+};
+
 
 type TrackingMapProps = {
   points: TrackPoint[];
   selectedId: string | null;
   playing?: boolean;
   speed?: number;
+  support?: ReportSupport | null;
   onCheckpoint?: (id: string) => void;
   onPlaybackEnd?: () => void;
 };
@@ -48,12 +57,14 @@ export function TrackingMap({
   selectedId,
   playing = false,
   speed = 1,
+  support = null,
   onCheckpoint,
   onPlaybackEnd,
 }: TrackingMapProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<LeafletMap | null>(null);
   const layersRef = useRef<LayerGroup | null>(null);
+  const supportRef = useRef<LayerGroup | null>(null);
   const fittedKeyRef = useRef("");
   const [mapReady, setMapReady] = useState(false);
   const playingRef = useRef(playing);
@@ -85,6 +96,7 @@ export function TrackingMap({
       }).addTo(map);
 
       layersRef.current = L.layerGroup().addTo(map);
+      supportRef.current = L.layerGroup().addTo(map);
       mapRef.current = map;
       setMapReady(true);
     })();
@@ -94,6 +106,7 @@ export function TrackingMap({
       mapRef.current?.remove();
       mapRef.current = null;
       layersRef.current = null;
+      supportRef.current = null;
     };
   }, []);
 
@@ -169,8 +182,16 @@ export function TrackingMap({
           [point.inmate.latitude, point.inmate.longitude],
         );
       }
+      for (const officer of support?.officers ?? []) {
+        for (const point of officer.points) {
+          bounds.push([point.latitude, point.longitude]);
+        }
+      }
+      for (const point of support?.inmate ?? []) {
+        bounds.push([point.latitude, point.longitude]);
+      }
 
-      const fitKey = points.map((point) => point.id).join(",");
+      const fitKey = `${points.map((point) => point.id).join(",")}|${support ? "apoio" : ""}`;
       if (bounds.length > 0 && fittedKeyRef.current !== fitKey) {
         map.fitBounds(bounds, { padding: [28, 28], maxZoom: 16 });
         fittedKeyRef.current = fitKey;
@@ -179,7 +200,7 @@ export function TrackingMap({
       }
       window.setTimeout(() => map.invalidateSize(), 60);
     });
-  }, [points, selectedId, mapReady, playing]);
+  }, [points, selectedId, mapReady, playing, support]);
 
   useEffect(() => {
     if (!mapReady || !playing || points.length < 2) {
@@ -320,6 +341,66 @@ export function TrackingMap({
       window.cancelAnimationFrame(frame);
     };
   }, [playing, mapReady, points]);
+
+  useEffect(() => {
+    const group = supportRef.current;
+    if (!group || !mapReady) return;
+    let cancelled = false;
+    void import("leaflet").then(({ default: L }) => {
+      if (cancelled) return;
+      group.clearLayers();
+      if (!support) return;
+      const vehicle = L.divIcon({
+        className: "",
+        iconSize: [28, 28],
+        iconAnchor: [14, 14],
+        html: `<img src="/icons/viatura-mapa.png?v=4" alt="" width="28" height="28" style="display:block;width:28px;height:28px;max-width:none;" />`,
+      });
+      for (const officer of support.officers) {
+        if (officer.points.length === 0) continue;
+        if (officer.points.length >= 2) {
+          L.polyline(
+            officer.points.map((point) => [point.latitude, point.longitude] as [number, number]),
+            { color: "#0F766E", weight: 4, opacity: 0.9 },
+          ).addTo(group);
+        }
+        const last = officer.points[officer.points.length - 1];
+        L.marker([last.latitude, last.longitude], { icon: vehicle, zIndexOffset: 600 })
+          .bindTooltip(supportStoredLabel(officer.name, last.recordedAt), {
+            direction: "top",
+            offset: [0, -12],
+          })
+          .addTo(group);
+      }
+      const inmateDraw = supportInmateDrawing(support.inmate.length);
+      if (inmateDraw.line) {
+        L.polyline(
+          support.inmate.map((point) => [point.latitude, point.longitude] as [number, number]),
+          { color: "#6D4C41", weight: 4, opacity: 0.9, dashArray: "8 8" },
+        ).addTo(group);
+      }
+      const inmate = support.inmate[support.inmate.length - 1];
+      if (inmateDraw.marker && inmate) {
+        L.marker([inmate.latitude, inmate.longitude], {
+          icon: L.divIcon({
+            className: "",
+            iconSize: [16, 16],
+            iconAnchor: [8, 8],
+            html: dot("#6D4C41"),
+          }),
+          zIndexOffset: 580,
+        })
+          .bindTooltip(supportStoredLabel("Preso no acompanhamento", inmate.recordedAt), {
+            direction: "top",
+            offset: [0, -8],
+          })
+          .addTo(group);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [support, mapReady]);
 
   return (
     <div ref={containerRef} className="tracking-map h-full w-full bg-[#E8EAED]" />

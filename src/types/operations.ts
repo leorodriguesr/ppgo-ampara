@@ -1,3 +1,26 @@
+export type OperationsOfficer = {
+  id: string;
+  name: string;
+  radiusMeters: number;
+  current: boolean;
+  latitude: number;
+  longitude: number;
+  recordedAt: string;
+};
+
+export type OperationsOfficerTrail = {
+  officerId: string;
+  orderId: string;
+  points: Array<{ latitude: number; longitude: number }>;
+};
+
+export type OperationsPursuitLink = {
+  officerId: string;
+  orderId: string;
+  latitude: number;
+  longitude: number;
+};
+
 export type OperationsPoint = {
   latitude: number;
   longitude: number;
@@ -35,4 +58,5 @@ export type OperationsTrack = {
     location: OperationsPoint | null;
   };
   alertId: string | null;
+  supportPursuit?: boolean;
 };

@@ -10,11 +10,11 @@ export async function GET(_request: Request, context: RouteContext) {
   try {
     await requireApiSession();
     const { orderId } = await context.params;
-    const track = await getOperationsTrack(orderId);
-    if (!track) {
+    const detail = await getOperationsTrack(orderId);
+    if (!detail) {
       throw new NotFoundError("Medida não encontrada");
     }
-    return jsonOk(track);
+    return jsonOk(detail);
   } catch (error) {
     return jsonError(error);
   }

@@ -100,8 +100,11 @@ export async function revokeActiveDevices(
   });
 }
 
-export async function findActiveDeviceByTokenHash(deviceTokenHash: string) {
-  return prisma.device.findFirst({
+export async function findActiveDeviceByTokenHash(
+  deviceTokenHash: string,
+  client: Prisma.TransactionClient | typeof prisma = prisma,
+) {
+  return client.device.findFirst({
     where: {
       deviceTokenHash,
       status: "ACTIVE",

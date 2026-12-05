@@ -16,6 +16,12 @@ export const monitoringIntervals = {
   failedSeconds: 45,
 } as const;
 
+/** Enquanto há rota ativa, o painel usa o intervalo que já existe na violação. */
+export function refreshMsWhilePursuit(hasActivePursuit: boolean, idleMs: number) {
+  if (hasActivePursuit) return monitoringIntervals.violationSeconds * 1000;
+  return idleMs;
+}
+
 /** Janela única: aceitar a posição e considerá-la atual no painel. */
 export const FRESH_FIX_MS = 2 * 60 * 1000;
 const POOR_ACCURACY_METERS = 500;

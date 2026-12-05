@@ -8,6 +8,7 @@ import {
 } from "pdf-lib";
 
 import { haversineDistanceMeters } from "@/lib/geo";
+import { supportInmateDrawing, supportStoredLabel } from "@/lib/support-clock";
 
 type Zone = "WATCH" | "VIOLATION" | "OUTSIDE";
 
@@ -32,6 +33,10 @@ export type TrackingReportInput = {
     watchRadiusMeters: number;
   };
   narrative: NarrativeItem[];
+  support?: {
+    officers: Array<{ name: string; points: Array<LatLng & { recordedAt?: string }> }>;
+    inmate: Array<LatLng & { recordedAt?: string }>;
+  };
 };
 
 type ReportStop = {
@@ -177,13 +182,13 @@ function violationNarratives(narrative: NarrativeItem[]): NarrativeItem[][] {
   return episodes;
 }
 
-function expandBounds(stops: ReportStop[]) {
+function expandBounds(stops: ReportStop[], extra: LatLng[] = []) {
   let minLat = Infinity;
   let maxLat = -Infinity;
   let minLng = Infinity;
   let maxLng = -Infinity;
   for (const stop of stops) {
-    for (const point of [stop.inmate, stop.victim]) {
+    for (const point of [stop.inmate, stop.victim, ...extra]) {
       minLat = Math.min(minLat, point.latitude);
       maxLat = Math.max(maxLat, point.latitude);
       minLng = Math.min(minLng, point.longitude);
@@ -200,6 +205,17 @@ function expandBounds(stops: ReportStop[]) {
     minLng: lng - lngSpan / 2 - lngSpan * 0.18,
     maxLng: lng + lngSpan / 2 + lngSpan * 0.18,
   };
+}
+
+async function loadImage(path: string) {
+  const image = new Image();
+  image.src = path;
+  try {
+    await image.decode();
+    return image;
+  } catch {
+    return null;
+  }
 }
 
 async function loadTile(zoom: number, x: number, y: number) {
@@ -261,10 +277,17 @@ function drawBadge(
   context.fillText(label, x, y + 0.5);
 }
 
-async function renderMap(stops: ReportStop[]) {
+async function renderMap(
+  stops: ReportStop[],
+  support?: TrackingReportInput["support"],
+) {
   const width = 1030;
   const height = 620;
-  const bounds = expandBounds(stops);
+  const extra = [
+    ...(support?.inmate ?? []),
+    ...(support?.officers.flatMap((officer) => officer.points) ?? []),
+  ];
+  const bounds = expandBounds(stops, extra);
   let zoom = 17;
   for (; zoom >= 13; zoom -= 1) {
     const northWest = project(bounds.maxLat, bounds.minLng, zoom);
@@ -303,6 +326,10 @@ async function renderMap(stops: ReportStop[]) {
     context.drawImage(image, tile.x * 256 - originX, tile.y * 256 - originY);
   });
 
+  const vehicle = support?.officers.some((officer) => officer.points.length > 0)
+    ? await loadImage("/icons/viatura-mapa.png")
+    : null;
+
   const pixel = (point: LatLng) => {
     const projected = project(point.latitude, point.longitude, zoom);
     return { x: projected.x - originX, y: projected.y - originY };
@@ -329,6 +356,61 @@ async function renderMap(stops: ReportStop[]) {
     context.moveTo(inmateFrom.x, inmateFrom.y);
     context.lineTo(inmateTo.x, inmateTo.y);
     context.stroke();
+  }
+  const strokePath = (points: LatLng[], color: string, dash: number[]) => {
+    if (points.length < 2) return;
+    context.save();
+    context.strokeStyle = color;
+    context.lineWidth = 4;
+    context.setLineDash(dash);
+    context.beginPath();
+    const first = pixel(points[0]);
+    context.moveTo(first.x, first.y);
+    for (const point of points.slice(1)) {
+      const at = pixel(point);
+      context.lineTo(at.x, at.y);
+    }
+    context.stroke();
+    context.restore();
+  };
+  const paintSupportLabel = (x: number, y: number, title: string, recordedAt?: string) => {
+    context.save();
+    context.font = "12px sans-serif";
+    context.textAlign = "center";
+    context.textBaseline = "top";
+    context.fillStyle = "#1A1A1A";
+    context.fillText(supportStoredLabel(title, recordedAt), x, y);
+    context.restore();
+  };
+  for (const officer of support?.officers ?? []) {
+    strokePath(officer.points, "#0F766E", []);
+    const last = officer.points[officer.points.length - 1];
+    if (!last) continue;
+    const at = pixel(last);
+    const size = 32;
+    if (vehicle) {
+      context.drawImage(vehicle, at.x - size / 2, at.y - size / 2, size, size);
+    }
+    paintSupportLabel(at.x, at.y + size / 2 + 4, "Viatura", last.recordedAt);
+  }
+  const inmatePoints = support?.inmate ?? [];
+  const inmateDraw = supportInmateDrawing(inmatePoints.length);
+  if (inmateDraw.line) {
+    strokePath(inmatePoints, "#6D4C41", [10, 8]);
+  }
+  const inmate = inmatePoints[inmatePoints.length - 1];
+  if (inmateDraw.marker && inmate) {
+    const at = pixel(inmate);
+    context.save();
+    context.fillStyle = "#6D4C41";
+    context.beginPath();
+    context.arc(at.x, at.y, 7, 0, Math.PI * 2);
+    context.fill();
+    context.lineWidth = 2;
+    context.strokeStyle = "#FFFFFF";
+    context.stroke();
+    context.restore();
+    paintSupportLabel(at.x, at.y + 12, "Preso no acompanhamento", inmate.recordedAt);
   }
   context.globalAlpha = 1;
 
@@ -585,7 +667,7 @@ export async function buildTrackingReportPdf(input: TrackingReportInput) {
 
   const mapPngs: Uint8Array[] = [];
   for (const stops of sections) {
-    mapPngs.push(await renderMap(stops));
+    mapPngs.push(await renderMap(stops, input.support));
   }
   const [ppBytes, goBytes] = await Promise.all([
     loadAsset("/logopp.png"),
