@@ -32,6 +32,7 @@ type DetailResponse = {
   } | null;
   points: Array<{
     id: string;
+    recordedAt?: string;
     zone: Zone;
     victim: { latitude: number; longitude: number };
     inmate: { latitude: number; longitude: number };
@@ -254,7 +255,7 @@ export function TrackingDetail({ orderId }: { orderId: string }) {
           <span>
             Apoio policial
             <span className="block text-xs font-normal text-[#6B7280]">
-              Presença no raio e percurso dos policiais em acompanhamento.
+              Posição e percurso dos policiais no acompanhamento.
             </span>
           </span>
         </label>

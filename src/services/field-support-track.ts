@@ -209,15 +209,9 @@ export function shouldStoreOfficerPoint(input: {
   return supportMoved(input.previous, input.next);
 }
 
-/** O relatório do apoio começa no alerta deste episódio, como o rastro do painel. */
-export function reportSupportFrom(input: {
-  from: Date;
-  to: Date;
-  episodeStartedAt: Date | null;
-}) {
-  const started = input.episodeStartedAt;
-  if (!started || started > input.to || started <= input.from) return input.from;
-  return started;
+/** O relatório usa o intervalo pedido. Um alerta posterior não esconde o percurso anterior. */
+export function reportSupportWindow(input: { from: Date; to: Date }) {
+  return { from: input.from, to: input.to };
 }
 
 export function boardEpisodeStartedAt(input: {
@@ -832,21 +826,12 @@ export async function listReportSupport(
   to: Date,
   db: SupportDb = prisma,
 ) {
-  const episode = await db.alert.findFirst({
-    where: { protectionOrderId: orderId, openedAt: { lte: to } },
-    orderBy: { openedAt: "desc" },
-    select: { openedAt: true },
-  });
-  const started = reportSupportFrom({
-    from,
-    to,
-    episodeStartedAt: episode?.openedAt ?? null,
-  });
+  const window = reportSupportWindow({ from, to });
   const [officers, inmate] = await Promise.all([
     db.fieldOfficerTrackPoint.findMany({
       where: {
         protectionOrderId: orderId,
-        recordedAt: { gte: started, lte: to },
+        recordedAt: { gte: window.from, lte: window.to },
       },
       orderBy: { recordedAt: "asc" },
       select: {
@@ -860,7 +845,7 @@ export async function listReportSupport(
     db.pursuitInmatePoint.findMany({
       where: {
         protectionOrderId: orderId,
-        recordedAt: { gte: started, lte: to },
+        recordedAt: { gte: window.from, lte: window.to },
       },
       orderBy: { recordedAt: "asc" },
       select: { latitude: true, longitude: true, recordedAt: true },

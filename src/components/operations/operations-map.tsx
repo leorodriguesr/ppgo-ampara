@@ -23,11 +23,11 @@ import {
   selectedOfficerRadius,
   trackMarkerStructure,
 } from "@/services/operations-officer-layer";
+import { vehicleMarkHtml, VEHICLE_MARK } from "@/components/operations/vehicle-mark";
 import { monitoringIntervals } from "@/services/proximity-policy";
 import { supportPositionIsStale, supportRecordedLabel } from "@/lib/support-clock";
 import type {
   OperationsOfficer,
-  OperationsOfficerTrail,
   OperationsPursuitLink,
   OperationsTrack,
 } from "@/types/operations";
@@ -42,7 +42,6 @@ type MapPadding = {
 type OperationsMapProps = {
   tracks: OperationsTrack[];
   officers?: OperationsOfficer[];
-  officerTrails?: OperationsOfficerTrail[];
   pursuitLinks?: OperationsPursuitLink[];
   showOfficers?: boolean;
   showAllVictims?: boolean;
@@ -75,7 +74,6 @@ type HeldOfficer = {
 type OfficerScene = {
   markers: Map<string, HeldOfficer>;
   links: Map<string, Polyline>;
-  trails: Map<string, Polyline>;
   radius: Circle | null;
 };
 
@@ -91,11 +89,12 @@ function victimIcon(L: typeof import("leaflet"), stale: boolean) {
 }
 
 function officerIcon(L: typeof import("leaflet"), stale: boolean) {
+  const { width, height } = VEHICLE_MARK;
   return L.divIcon({
     className: "",
-    iconSize: [16, 16],
-    iconAnchor: [8, 8],
-    html: `<img src="/icons/viatura-mapa.png?v=4" alt="" width="16" height="16" style="display:block;width:16px;height:16px;max-width:none;${stale ? "filter:grayscale(1);opacity:.85;" : ""}" />`,
+    iconSize: [width, height],
+    iconAnchor: [width / 2, height / 2],
+    html: vehicleMarkHtml(stale),
   });
 }
 
@@ -350,7 +349,6 @@ function emptyOfficerScene(): OfficerScene {
   return {
     markers: new Map(),
     links: new Map(),
-    trails: new Map(),
     radius: null,
   };
 }
@@ -374,7 +372,6 @@ function syncOfficerScene(
   scene: OfficerScene,
   input: {
     officers: OperationsOfficer[];
-    officerTrails: OperationsOfficerTrail[];
     pursuitLinks: OperationsPursuitLink[];
     showOfficers: boolean;
     selectedOfficerId: string | null;
@@ -402,7 +399,7 @@ function syncOfficerScene(
       })
         .bindTooltip(officerMarkerLabel(officer), {
           direction: "top",
-          offset: [0, -8],
+          offset: [0, -14],
         })
         .addTo(group);
       if (input.showOfficers) {
@@ -477,34 +474,6 @@ function syncOfficerScene(
   }
   dropMissing(linkKeys, scene.links);
 
-  const trailKeys = new Set<string>();
-  for (const trail of input.officerTrails) {
-    const accompanying = input.pursuitLinks.some(
-      (link) => link.officerId === trail.officerId && link.orderId === trail.orderId,
-    );
-    if (!input.showOfficers && !accompanying) continue;
-    if (trail.points.length < 2) continue;
-    const key = `${trail.officerId}:${trail.orderId}`;
-    trailKeys.add(key);
-    const latlngs = trail.points.map(
-      (point) => [point.latitude, point.longitude] as [number, number],
-    );
-    const label = names.get(trail.officerId) ?? "Apoio policial";
-    const existing = scene.trails.get(key);
-    if (existing) {
-      existing.setLatLngs(latlngs);
-      existing.setTooltipContent(label);
-    } else {
-      scene.trails.set(
-        key,
-        L.polyline(latlngs, { color: "#0F766E", weight: 4, opacity: 0.85 })
-          .bindTooltip(label, { sticky: true })
-          .addTo(group),
-      );
-    }
-  }
-  dropMissing(trailKeys, scene.trails);
-
   const radius = input.showOfficers
     ? selectedOfficerRadius(input.officers, input.selectedOfficerId)
     : null;
@@ -556,7 +525,6 @@ function trackPoints(track: OperationsTrack | undefined): [number, number][] {
 export function OperationsMap({
   tracks,
   officers = [],
-  officerTrails = [],
   pursuitLinks = [],
   showOfficers = false,
   showAllVictims = false,
@@ -810,7 +778,6 @@ export function OperationsMap({
       if (cancelled || !officerGroupRef.current) return;
       syncOfficerScene(L, group, officerSceneRef.current, {
         officers,
-        officerTrails,
         pursuitLinks,
         showOfficers,
         selectedOfficerId,
@@ -823,7 +790,7 @@ export function OperationsMap({
     return () => {
       cancelled = true;
     };
-  }, [officerTrails, officers, pursuitLinks, showOfficers, selectedOfficerId, mapReady]);
+  }, [officers, pursuitLinks, showOfficers, selectedOfficerId, mapReady]);
 
   return (
     <div className="operations-map relative h-full w-full">

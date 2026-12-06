@@ -13,8 +13,10 @@ import {
   committedRouteStartedAt,
   decodeEncodedPolyline,
   fieldRouteDecision,
+  googleRouteIntervalSeconds,
   googleRoutesCall,
   keptRouteStartedAt,
+  resolveRoutingOrigin,
   parseGoogleRoutesBody,
   routeStartedAtAfterGoogleFailure,
   type RouteLatLng,
@@ -190,7 +192,14 @@ function ready(
 
 export async function computeFieldRoute(
   deviceToken: string,
-  input: { publicId: string; destination: RouteTarget; commit?: boolean },
+  input: {
+    publicId: string;
+    destination: RouteTarget;
+    commit?: boolean;
+    offRoute?: boolean;
+    heading?: number;
+    origin?: RouteLatLng & { accuracyMeters: number };
+  },
   db: PrismaClient = prisma,
   google: GoogleRoutesCaller = callGoogleRoutes,
 ): Promise<FieldRouteResult> {
@@ -278,6 +287,7 @@ export async function computeFieldRoute(
     target: input.destination,
     origin: officer,
     destinationPoint: point,
+    offRoute: input.offRoute,
   });
   if (decision === "cache" && stored) {
     const kept = keptRouteStartedAt({
@@ -327,21 +337,30 @@ export async function computeFieldRoute(
     stored.target === input.destination;
   const followingDestination =
     sameTarget && destinationMeters >= fieldRouteConfig.destinationMoveMeters;
+  const accompanimentActive =
+    keptRouteStartedAt({
+      destination: input.destination,
+      occurrencePublicId: input.publicId,
+      stored: row,
+    }) != null;
   const claimed = await claimSlot(
     officerId,
     db,
-    stored != null && !sameTarget
-      ? 0
-      : followingDestination
-        ? fieldRouteConfig.destinationIntervalSeconds
-        : fieldRouteConfig.minIntervalSeconds,
+    googleRouteIntervalSeconds({
+      sameTarget,
+      offRoute: input.offRoute === true,
+      destinationMoved: followingDestination,
+      target: input.destination,
+      accompanimentActive,
+    }),
   );
   if (!claimed) {
     await record("limited", 0);
     return { available: false, reason: "limited" };
   }
 
-  const call = googleRoutesCall(officer, point);
+  const routingOrigin = resolveRoutingOrigin(officer, input.origin, input.offRoute === true);
+  const call = googleRoutesCall(routingOrigin, point, input.heading);
   const response = await google(call);
   const latencyMs = response.latencyMs ?? 0;
   const parsed = response.missingKey ? null : parseGoogleRoutesBody(response.body);
@@ -378,8 +397,8 @@ export async function computeFieldRoute(
       routeSlotAt: claimed,
       routeSuccessAt: claimed,
       routeStartedAt: startedAt,
-      routeOriginLatitude: officer.latitude,
-      routeOriginLongitude: officer.longitude,
+      routeOriginLatitude: routingOrigin.latitude,
+      routeOriginLongitude: routingOrigin.longitude,
       routeDestinationLatitude: point.latitude,
       routeDestinationLongitude: point.longitude,
       routeTarget: input.destination,

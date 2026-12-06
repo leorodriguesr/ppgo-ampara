@@ -16,6 +16,9 @@ export async function POST(request: Request) {
       publicId: body.publicId,
       destination: body.destination,
       commit: body.commit,
+      offRoute: body.offRoute,
+      heading: body.heading,
+      origin: body.origin,
     });
     return jsonOk(result);
   } catch (error) {

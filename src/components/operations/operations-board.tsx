@@ -7,14 +7,13 @@ import { ArrowUpRight, MapPin, Menu, Phone, UserRound } from "lucide-react";
 
 import { PoliciaPenalMark } from "@/components/brand/policia-penal-mark";
 import { useOpenMapMenu } from "@/components/layout/map-chrome";
-import { useTheme } from "@/providers/theme-provider";
+import { VehicleGlyph } from "@/components/operations/vehicle-mark";
 import {
   monitoringIntervals,
   refreshMsWhilePursuit,
 } from "@/services/proximity-policy";
 import type {
   OperationsOfficer,
-  OperationsOfficerTrail,
   OperationsPoint,
   OperationsPursuitLink,
   OperationsTrack,
@@ -33,7 +32,6 @@ const OperationsMap = dynamic(
 type BoardResponse = {
   tracks: OperationsTrack[];
   officers?: OperationsOfficer[];
-  officerTrails?: OperationsOfficerTrail[];
   pursuitLinks?: OperationsPursuitLink[];
   signals?: OperationsTrack[];
   violatingCount: number;
@@ -106,7 +104,6 @@ function boardRefreshMs(tracks: OperationsTrack[] | undefined) {
 
 export function OperationsBoard() {
   const { authData } = useAuth();
-  const { theme } = useTheme();
   const user = authData.user;
   const openMenu = useOpenMapMenu();
   const mapPadding = useMapPadding();
@@ -253,7 +250,6 @@ export function OperationsBoard() {
           focusOrderId={focus?.id ?? null}
           focusTick={focus?.tick ?? 0}
           officers={board?.officers ?? []}
-          officerTrails={board?.officerTrails ?? []}
           pursuitLinks={board?.pursuitLinks ?? []}
           showOfficers={showOfficers}
           showAllVictims={showVictims}
@@ -302,15 +298,7 @@ export function OperationsBoard() {
                 : "bg-white text-[#1B2A41] ring-[#D8DEE6] hover:bg-[#F4F6F8] dark:bg-[#262626] dark:text-white dark:ring-white/15 dark:hover:bg-[#303030]",
             )}
           >
-            <img
-              src={
-                theme === "dark" || showOfficers
-                  ? "/icons/viatura-branca.png?v=2"
-                  : "/icons/viatura-preta.png?v=2"
-              }
-              alt=""
-              className="size-6 object-contain"
-            />
+            <VehicleGlyph className="size-5" />
           </button>
           <button
             type="button"

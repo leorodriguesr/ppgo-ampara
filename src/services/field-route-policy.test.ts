@@ -2,14 +2,18 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { GOOGLE_ROUTES_FIELD_MASK } from "@/config/field-route";
+import { fieldRouteBodySchema } from "@/modules/field-route/schemas";
 import {
+  acceptedRouteHeading,
   decodeEncodedPolyline,
   encodePolyline,
   committedRouteStartedAt,
   fieldRouteDecision,
+  googleRouteIntervalSeconds,
   googleRoutesCall,
   keptRouteStartedAt,
   parseGoogleRoutesBody,
+  resolveRoutingOrigin,
   routeStartedAtAfterGoogleFailure,
   routeStartedAtAfterRelease,
   type StoredFieldRoute,
@@ -50,6 +54,119 @@ describe("pedido ao Google Routes", () => {
     assert.equal(text.includes("fullName"), false);
     assert.equal(text.includes("phone"), false);
     assert.equal(text.includes("oc-1"), false);
+    assert.equal("heading" in call.body.origin.location, false);
+    assert.equal("routeModifiers" in call.body, false);
+  });
+
+  it("encaminha o rumo válido e omite o rumo inutilizável", () => {
+    const withHeading = googleRoutesCall(origin, victim, 90.4);
+    assert.equal(withHeading.body.origin.location.heading, 90);
+    assert.equal(withHeading.body.travelMode, "DRIVE");
+    const without = googleRoutesCall(origin, victim, acceptedRouteHeading(400));
+    assert.equal("heading" in without.body.origin.location, false);
+    assert.equal(acceptedRouteHeading(null), null);
+    const live = { latitude: -16.6802, longitude: -49.2602, accuracyMeters: 12 };
+    assert.deepEqual(resolveRoutingOrigin(origin, live, true), {
+      latitude: live.latitude,
+      longitude: live.longitude,
+    });
+    assert.deepEqual(resolveRoutingOrigin(origin, { ...live, accuracyMeters: 80 }, true), origin);
+    assert.deepEqual(resolveRoutingOrigin(origin, live, false), origin);
+  });
+
+  it("desvio confirmado recalcula sem esperar 60 s e 150 m", () => {
+    const drifted = {
+      latitude: origin.latitude + 20 / 111_320,
+      longitude: origin.longitude,
+    };
+    const now = new Date("2026-12-03T12:00:10.000Z");
+    assert.equal(
+      fieldRouteDecision({
+        now,
+        stored: stored(),
+        occurrencePublicId: "oc-1",
+        target: "victim",
+        origin: drifted,
+        destinationPoint: victim,
+        offRoute: true,
+      }),
+      "call",
+    );
+    assert.equal(
+      fieldRouteDecision({
+        now,
+        stored: stored(),
+        occurrencePublicId: "oc-1",
+        target: "victim",
+        origin: drifted,
+        destinationPoint: victim,
+      }),
+      "cache",
+    );
+  });
+
+  it("o agressor em acompanhamento espera 5 s e o pedido aceita o rumo", () => {
+    assert.equal(
+      googleRouteIntervalSeconds({
+        sameTarget: true,
+        offRoute: false,
+        destinationMoved: true,
+        target: "inmate",
+        accompanimentActive: true,
+      }),
+      5,
+    );
+    assert.equal(
+      googleRouteIntervalSeconds({
+        sameTarget: true,
+        offRoute: true,
+        destinationMoved: false,
+        target: "inmate",
+        accompanimentActive: true,
+      }),
+      5,
+    );
+    assert.equal(
+      googleRouteIntervalSeconds({
+        sameTarget: true,
+        offRoute: false,
+        destinationMoved: true,
+        target: "inmate",
+        accompanimentActive: false,
+      }),
+      15,
+    );
+    assert.equal(
+      googleRouteIntervalSeconds({
+        sameTarget: true,
+        offRoute: false,
+        destinationMoved: true,
+        target: "victim",
+        accompanimentActive: true,
+      }),
+      15,
+    );
+    const parsed = fieldRouteBodySchema.parse({
+      publicId: "oc-1",
+      destination: "inmate",
+      heading: 180,
+      offRoute: true,
+      origin: { latitude: -16.68, longitude: -49.26, accuracyMeters: 10 },
+    });
+    assert.equal(parsed.heading, 180);
+    assert.equal(parsed.offRoute, true);
+    assert.equal(fieldRouteBodySchema.parse({
+      publicId: "oc-1",
+      destination: "victim",
+    }).offRoute, false);
+    assert.equal(
+      fieldRouteBodySchema.safeParse({
+        publicId: "oc-1",
+        destination: "inmate",
+        heading: 400,
+      }).success,
+      false,
+    );
   });
 
   it("lê distância, duração e a linha codificada", () => {

@@ -9,11 +9,10 @@ import {
   monitoringIntervals,
   refreshMsWhilePursuit,
 } from "@/services/proximity-policy";
-import { useTheme } from "@/providers/theme-provider";
+import { VehicleGlyph } from "@/components/operations/vehicle-mark";
 import { cn } from "@/lib/utils";
 import type {
   OperationsOfficer,
-  OperationsOfficerTrail,
   OperationsPoint,
   OperationsPursuitLink,
   OperationsTrack,
@@ -166,7 +165,6 @@ function formatClock(iso: string | null | undefined) {
 export function CaseMonitor({ orderId }: { orderId: string }) {
   const [track, setTrack] = useState<OperationsTrack | null>(null);
   const [officers, setOfficers] = useState<OperationsOfficer[]>([]);
-  const [officerTrails, setOfficerTrails] = useState<OperationsOfficerTrail[]>([]);
   const [pursuitLinks, setPursuitLinks] = useState<OperationsPursuitLink[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [reason, setReason] = useState("");
@@ -176,7 +174,6 @@ export function CaseMonitor({ orderId }: { orderId: string }) {
   const [lines, setLines] = useState<PositionLine[]>([]);
   const [freshId, setFreshId] = useState<string | null>(null);
   const [showOfficers, setShowOfficers] = useState(false);
-  const { theme } = useTheme();
   const linesRef = useRef<HTMLDivElement>(null);
   const knownIdsRef = useRef<Set<string> | null>(null);
   const pendingRevealRef = useRef<string | null>(null);
@@ -193,7 +190,6 @@ export function CaseMonitor({ orderId }: { orderId: string }) {
         const data = (await res.json().catch(() => ({}))) as {
           track?: OperationsTrack;
           officers?: OperationsOfficer[];
-          officerTrails?: OperationsOfficerTrail[];
           pursuitLinks?: OperationsPursuitLink[];
           message?: string;
         };
@@ -207,7 +203,6 @@ export function CaseMonitor({ orderId }: { orderId: string }) {
         if (!cancelled) {
           setTrack(data.track ?? null);
           setOfficers(data.officers ?? []);
-          setOfficerTrails(data.officerTrails ?? []);
           setPursuitLinks(data.pursuitLinks ?? []);
           setError(null);
         }
@@ -216,7 +211,6 @@ export function CaseMonitor({ orderId }: { orderId: string }) {
           setError(e instanceof Error ? e.message : "Falha ao carregar o caso");
           setTrack(null);
           setOfficers([]);
-          setOfficerTrails([]);
           setPursuitLinks([]);
         }
       }
@@ -364,7 +358,6 @@ export function CaseMonitor({ orderId }: { orderId: string }) {
         <OperationsMap
           tracks={track ? [track] : []}
           officers={officers}
-          officerTrails={officerTrails}
           pursuitLinks={pursuitLinks}
           showOfficers={showOfficers}
           focusOrderId={track?.orderId ?? null}
@@ -392,15 +385,7 @@ export function CaseMonitor({ orderId }: { orderId: string }) {
               : "bg-white text-[#1B2A41] ring-[#D8DEE6] hover:bg-[#F4F6F8] dark:bg-[#262626] dark:text-white dark:ring-white/15 dark:hover:bg-[#303030]",
           )}
         >
-          <img
-            src={
-              theme === "dark" || showOfficers
-                ? "/icons/viatura-branca.png?v=2"
-                : "/icons/viatura-preta.png?v=2"
-            }
-            alt=""
-            className="size-6 object-contain"
-          />
+          <VehicleGlyph className="size-5" />
         </button>
       </div>
 

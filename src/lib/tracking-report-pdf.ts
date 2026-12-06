@@ -9,6 +9,7 @@ import {
 
 import { haversineDistanceMeters } from "@/lib/geo";
 import { supportInmateDrawing, supportStoredLabel } from "@/lib/support-clock";
+import { paintVehicleMark, VEHICLE_MARK } from "@/components/operations/vehicle-mark";
 
 type Zone = "WATCH" | "VIOLATION" | "OUTSIDE";
 
@@ -207,17 +208,6 @@ function expandBounds(stops: ReportStop[], extra: LatLng[] = []) {
   };
 }
 
-async function loadImage(path: string) {
-  const image = new Image();
-  image.src = path;
-  try {
-    await image.decode();
-    return image;
-  } catch {
-    return null;
-  }
-}
-
 async function loadTile(zoom: number, x: number, y: number) {
   const response = await fetch(`/api/v1/map-tiles/${zoom}/${x}/${y}`, {
     credentials: "include",
@@ -326,10 +316,6 @@ async function renderMap(
     context.drawImage(image, tile.x * 256 - originX, tile.y * 256 - originY);
   });
 
-  const vehicle = support?.officers.some((officer) => officer.points.length > 0)
-    ? await loadImage("/icons/viatura-mapa.png")
-    : null;
-
   const pixel = (point: LatLng) => {
     const projected = project(point.latitude, point.longitude, zoom);
     return { x: projected.x - originX, y: projected.y - originY };
@@ -387,11 +373,8 @@ async function renderMap(
     const last = officer.points[officer.points.length - 1];
     if (!last) continue;
     const at = pixel(last);
-    const size = 32;
-    if (vehicle) {
-      context.drawImage(vehicle, at.x - size / 2, at.y - size / 2, size, size);
-    }
-    paintSupportLabel(at.x, at.y + size / 2 + 4, "Viatura", last.recordedAt);
+    paintVehicleMark(context, at.x, at.y);
+    paintSupportLabel(at.x, at.y + VEHICLE_MARK.height / 2 + 4, "Viatura", last.recordedAt);
   }
   const inmatePoints = support?.inmate ?? [];
   const inmateDraw = supportInmateDrawing(inmatePoints.length);

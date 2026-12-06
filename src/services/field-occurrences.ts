@@ -230,6 +230,7 @@ function classifyOrder(order: ListedOrder, officer: LoadedOfficer, now: Date) {
     includedBy: side,
     victim,
     aggressor,
+    aggressorSimulated: order.isSimulation,
   };
 }
 

@@ -62,16 +62,32 @@ export type StoredFieldRoute = {
   points: RouteLatLng[];
 };
 
-export function googleRoutesPayload(origin: RouteLatLng, destination: RouteLatLng) {
-  return {
-    origin: {
-      location: {
-        latLng: {
-          latitude: origin.latitude,
-          longitude: origin.longitude,
-        },
-      },
+/** Rumo utilizável na origem. Fora da faixa, a rota segue sem heading. */
+export function acceptedRouteHeading(heading: number | null | undefined) {
+  if (heading == null || !Number.isFinite(heading) || heading < 0 || heading > 360) {
+    return null;
+  }
+  return Math.round(heading) % 360;
+}
+
+export function googleRoutesPayload(
+  origin: RouteLatLng,
+  destination: RouteLatLng,
+  heading?: number | null,
+) {
+  const location: {
+    latLng: { latitude: number; longitude: number };
+    heading?: number;
+  } = {
+    latLng: {
+      latitude: origin.latitude,
+      longitude: origin.longitude,
     },
+  };
+  const accepted = acceptedRouteHeading(heading);
+  if (accepted != null) location.heading = accepted;
+  return {
+    origin: { location },
     destination: {
       location: {
         latLng: {
@@ -85,11 +101,57 @@ export function googleRoutesPayload(origin: RouteLatLng, destination: RouteLatLn
   };
 }
 
-export function googleRoutesCall(origin: RouteLatLng, destination: RouteLatLng) {
+export function googleRoutesCall(
+  origin: RouteLatLng,
+  destination: RouteLatLng,
+  heading?: number | null,
+) {
   return {
     fieldMask: GOOGLE_ROUTES_FIELD_MASK,
-    body: googleRoutesPayload(origin, destination),
+    body: googleRoutesPayload(origin, destination, heading),
   };
+}
+
+export function resolveRoutingOrigin(
+  officer: RouteLatLng,
+  requested: (RouteLatLng & { accuracyMeters: number }) | null | undefined,
+  offRoute: boolean,
+): RouteLatLng {
+  if (
+    offRoute &&
+    requested &&
+    Number.isFinite(requested.latitude) &&
+    Number.isFinite(requested.longitude) &&
+    requested.latitude >= -90 &&
+    requested.latitude <= 90 &&
+    requested.longitude >= -180 &&
+    requested.longitude <= 180 &&
+    requested.accuracyMeters > 0 &&
+    requested.accuracyMeters <= fieldRouteConfig.routeOriginAccuracyMeters
+  ) {
+    return { latitude: requested.latitude, longitude: requested.longitude };
+  }
+  return { latitude: officer.latitude, longitude: officer.longitude };
+}
+
+export function googleRouteIntervalSeconds(input: {
+  sameTarget: boolean;
+  offRoute: boolean;
+  destinationMoved: boolean;
+  target: RouteTarget;
+  accompanimentActive: boolean;
+}) {
+  if (!input.sameTarget) return 0;
+  if (input.offRoute) return fieldRouteConfig.offRouteIntervalSeconds;
+  if (
+    input.destinationMoved &&
+    input.target === "inmate" &&
+    input.accompanimentActive
+  ) {
+    return fieldRouteConfig.activeAggressorIntervalSeconds;
+  }
+  if (input.destinationMoved) return fieldRouteConfig.destinationIntervalSeconds;
+  return fieldRouteConfig.minIntervalSeconds;
 }
 
 export function decodeEncodedPolyline(encoded: string): RouteLatLng[] {
@@ -187,9 +249,10 @@ export function fieldRouteDecision(input: {
   target: RouteTarget;
   origin: RouteLatLng;
   destinationPoint: RouteLatLng;
+  offRoute?: boolean;
 }): "call" | "cache" | "wait" {
   const stored = input.stored;
-  if (!stored) return "call";
+  if (!stored || input.offRoute) return "call";
   const elapsedMs = input.now.getTime() - stored.successAt.getTime();
   const windowOpen = elapsedMs >= fieldRouteConfig.minIntervalSeconds * 1000;
   const officerMeters = haversineDistanceMeters(

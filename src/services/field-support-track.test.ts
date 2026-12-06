@@ -7,7 +7,7 @@ import {
   boardEpisodeStartedAt,
   officerTrackPhase,
   pursuitAnchor,
-  reportSupportFrom,
+  reportSupportWindow,
   selectInmateFix,
   routeFollowIsLive,
   shouldAppendInmatePoint,
@@ -428,29 +428,11 @@ describe("percurso do apoio policial", () => {
     assert.equal(officerTrackPhase({ routeHere: false, nearby: false }), null);
   });
 
-  it("o relatório do apoio corta no alerta deste episódio", () => {
+  it("um alerta posterior não esconde a viatura já gravada no período", () => {
     const from = new Date("2026-12-05T00:00:00.000Z");
     const to = new Date("2026-12-05T23:59:59.000Z");
-    const episode = new Date("2026-12-05T14:00:00.000Z");
-    assert.equal(
-      reportSupportFrom({ from, to, episodeStartedAt: episode }).toISOString(),
-      episode.toISOString(),
-    );
-    assert.equal(
-      reportSupportFrom({
-        from,
-        to,
-        episodeStartedAt: new Date("2026-12-06T10:00:00.000Z"),
-      }).toISOString(),
-      from.toISOString(),
-    );
-    assert.equal(
-      reportSupportFrom({
-        from,
-        to,
-        episodeStartedAt: new Date("2026-12-04T10:00:00.000Z"),
-      }).toISOString(),
-      from.toISOString(),
-    );
+    const window = reportSupportWindow({ from, to });
+    assert.equal(window.from.toISOString(), from.toISOString());
+    assert.equal(window.to.toISOString(), to.toISOString());
   });
 });

@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import {
+  positionAlongTrail,
+  trailUntil,
   supportInmateDrawing,
   supportPositionIsStale,
   supportRecordedLabel,
@@ -31,6 +33,25 @@ describe("posição do acompanhamento", () => {
     assert.match(label, /Viatura · \d{2}:\d{2}/);
     assert.equal(label.includes("desatualizada"), false);
     assert.equal(supportPositionIsStale(old, now), true);
+  });
+
+  it("coloca o policial no horário, sem antecipar a chegada", () => {
+    const points = [
+      { latitude: -16.7, longitude: -49.2, recordedAt: new Date(now).toISOString() },
+      { latitude: -16.6, longitude: -49.2, recordedAt: new Date(now + 60_000).toISOString() },
+    ];
+    assert.equal(positionAlongTrail([], now), null);
+    assert.equal(positionAlongTrail(points, now - 1), null);
+    const mid = positionAlongTrail(points, now + 30_000);
+    assert.equal(mid?.latitude, -16.65);
+    assert.equal(positionAlongTrail(points, now + 90_000)?.latitude, -16.6);
+    assert.equal(positionAlongTrail(points, null)?.latitude, -16.6);
+    assert.deepEqual(
+      trailUntil(points, now + 30_000).map((point) => point.latitude),
+      [-16.7, -16.65],
+    );
+    assert.equal(trailUntil(points, now - 1).length, 0);
+    assert.equal(trailUntil(points, null).length, 2);
   });
 
   it("desenha marcador com um ponto e linha a partir de dois", () => {
