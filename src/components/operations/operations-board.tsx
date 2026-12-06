@@ -658,6 +658,9 @@ function formatClock(value: string | null) {
 }
 
 function actionLabel(track: OperationsTrack) {
+  if (track.signal === "unpaired") {
+    return "Não há celular pareado nesta medida. A última distância não vale como distância atual.";
+  }
   if (track.signal === "no_signal") {
     return "O celular da vítima parou de se comunicar. Pode estar sem internet ou desligado. Ligue para ela e peça para ligar o aparelho e a internet.";
   }
@@ -671,6 +674,7 @@ function actionLabel(track: OperationsTrack) {
 }
 
 function signalLabel(track: OperationsTrack) {
+  if (track.signal === "unpaired") return "Despareado";
   if (track.signal === "no_signal") return "Sem comunicação";
   if (track.locationGap === "CLOCK_SKEW") return "Relógio do celular divergente";
   if (track.signal === "stale_gps") return "Posição desatualizada";
@@ -680,6 +684,9 @@ function signalLabel(track: OperationsTrack) {
 }
 
 function marginLabel(track: OperationsTrack) {
+  if (track.signal === "unpaired") {
+    return "Não há celular pareado nesta medida. A última distância não entra em atenção.";
+  }
   if (track.signal === "no_signal") {
     return "O celular da vítima parou de se comunicar. Pode estar sem internet ou desligado. Entre em contato com ela e peça para ligar o aparelho e a internet.";
   }

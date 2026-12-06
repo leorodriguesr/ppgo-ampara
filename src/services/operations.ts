@@ -5,9 +5,10 @@ import { haversineDistanceMeters } from "@/lib/geo";
 import { prisma } from "@/lib/prisma";
 import { officerFixIsCurrent } from "@/services/field-officer-location";
 import {
-  assessDeviceSignal,
   distanceIsCurrent,
   expectedIntervalSeconds,
+  listedAsSilent,
+  signalOnBoard,
   zoneFromLookup,
   zoneOnBoard,
   type DeviceSignal,
@@ -184,7 +185,8 @@ function buildTracks(
         : distanceMeters;
     const device = order.devices[0] ?? null;
     const lastContactAt = order.lastContactAt ?? device?.lastSeenAt ?? null;
-    const signal: DeviceSignal = assessDeviceSignal({
+    const signal: DeviceSignal = signalOnBoard({
+      hasActiveDevice: device != null,
       now,
       lastContactAt,
       lastGpsAt: order.lastGpsAt,
@@ -299,6 +301,35 @@ export async function listOperationsOfficers(
   });
 }
 
+function showSelectedInmate(
+  tracks: OperationsTrack[],
+  pursuits: Array<{
+    orderId: string;
+    marker: {
+      latitude: number;
+      longitude: number;
+      recordedAt: string;
+    } | null;
+  }>,
+) {
+  const byOrder = new Map(pursuits.map((pursuit) => [pursuit.orderId, pursuit.marker]));
+  return tracks.map((track) => {
+    const marker = byOrder.get(track.orderId);
+    if (!marker) return track;
+    return {
+      ...track,
+      inmate: {
+        ...track.inmate,
+        location: {
+          latitude: marker.latitude,
+          longitude: marker.longitude,
+          recordedAt: marker.recordedAt,
+        },
+      },
+    };
+  });
+}
+
 async function attachActiveRoutes(tracks: OperationsTrack[], now: Date) {
   const routed = await prisma.fieldOfficer.findMany({
     where: {
@@ -376,11 +407,11 @@ export async function getOperationsBoard(options?: {
     };
   });
   const routed = await attachActiveRoutes(anchored, now);
-  const tracks = routed.tracks;
+  const tracks = showSelectedInmate(routed.tracks, pursuits);
   const visible = options?.includeClear
     ? tracks
     : tracks.filter((track) => track.zone !== "clear" || track.supportPursuit);
-  const signals = tracks.filter((track) => track.signal !== "ok");
+  const signals = tracks.filter((track) => listedAsSilent(track.signal));
   const postViolationOrderIds = new Set(
     pursuits
       .filter((pursuit) => pursuit.inmateRoute)
@@ -434,7 +465,7 @@ export async function getOperationsTrack(orderId: string) {
     };
   });
   const routed = await attachActiveRoutes(anchored, now);
-  const track = routed.tracks[0] ?? null;
+  const track = showSelectedInmate(routed.tracks, pursuits)[0] ?? null;
   if (!track) return null;
   const postViolationOrderIds = new Set(
     pursuits

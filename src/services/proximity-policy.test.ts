@@ -11,9 +11,11 @@ import {
   distanceIsCurrent,
   isTrustedClockSample,
   isVictimFixStale,
+  listedAsSilent,
   planGeofenceCommit,
   roundTripClockOffset,
   shouldPersistVictimFix,
+  signalOnBoard,
   stateAfterAbsence,
   victimFixProblem,
   refreshMsWhilePursuit,
@@ -79,6 +81,7 @@ describe("lista do acompanhamento", () => {
     assert.equal(zoneOnBoard("watch", "no_signal"), "clear");
     assert.equal(zoneOnBoard("watch", "stale_gps"), "clear");
     assert.equal(zoneOnBoard("watch", "no_background"), "clear");
+    assert.equal(zoneOnBoard("watch", "unpaired"), "clear");
   });
 
   it("mantém atenção com aparelho em dia e violação mesmo sem sinal", () => {
@@ -334,6 +337,41 @@ describe("posição atual e relógio", () => {
       false,
     );
     assert.equal(distanceIsCurrent({ signal: "ok", lookupStatus: "OK" }), true);
+    assert.equal(
+      distanceIsCurrent({ signal: "unpaired", lookupStatus: "OK" }),
+      false,
+    );
+  });
+
+  it("não acusa sem sinal depois do despareamento", () => {
+    const staleContact = new Date(now.getTime() - 10 * 60_000);
+    assert.equal(
+      signalOnBoard({
+        hasActiveDevice: false,
+        now,
+        lastContactAt: staleContact,
+        lastGpsAt: staleContact,
+        expectedSeconds: 45,
+        backgroundEnabled: null,
+      }),
+      "unpaired",
+    );
+    assert.equal(listedAsSilent("unpaired"), false);
+    assert.equal(listedAsSilent("no_signal"), true);
+    assert.equal(listedAsSilent("stale_gps"), true);
+    assert.equal(listedAsSilent("no_background"), true);
+    assert.equal(listedAsSilent("ok"), false);
+    assert.equal(
+      signalOnBoard({
+        hasActiveDevice: true,
+        now,
+        lastContactAt: staleContact,
+        lastGpsAt: staleContact,
+        expectedSeconds: 45,
+        backgroundEnabled: true,
+      }),
+      "no_signal",
+    );
   });
 
   it("não deixa coordenada anterior substituir a mais nova dentro da janela", () => {

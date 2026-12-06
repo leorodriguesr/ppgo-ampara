@@ -5,6 +5,7 @@ import { FRESH_FIX_MS, victimFixProblem } from "@/services/proximity-policy";
 import {
   OFFICER_CURRENT_WINDOW_MS,
   officerFixIsCurrent,
+  officerNextSendSeconds,
 } from "@/services/field-officer-location";
 
 const now = new Date("2026-12-03T20:00:00.000Z");
@@ -45,6 +46,11 @@ describe("posição do policial", () => {
   it("precisão acima de 500 metros ou maior que o raio não é centro atual", () => {
     assert.equal(current({ accuracyMeters: 501 }), false);
     assert.equal(current({ accuracyMeters: 400, radiusMeters: 300 }), false);
+  });
+
+  it("pede posição a cada 5s com rota iniciada e a cada 45s sem rota", () => {
+    assert.equal(officerNextSendSeconds(null), 45);
+    assert.equal(officerNextSendSeconds(now), 5);
   });
 
   it("contato atrasado, GPS desligado ou ponto no futuro não entra no raio", () => {

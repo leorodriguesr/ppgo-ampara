@@ -48,6 +48,7 @@ function caseRefreshMs(track: OperationsTrack | null) {
 function situation(track: OperationsTrack) {
   if (track.zone === "violation") return "Em violação";
   if (track.zone === "watch") return "Atenção";
+  if (track.signal === "unpaired") return "Despareado";
   if (track.signal === "no_signal") return "Sem comunicação";
   if (track.locationGap === "CLOCK_SKEW") return "Relógio do celular divergente";
   if (track.signal === "stale_gps") return "Posição desatualizada";
@@ -56,6 +57,12 @@ function situation(track: OperationsTrack) {
 }
 
 function reading(track: OperationsTrack) {
+  if (track.signal === "unpaired") {
+    if (track.zone === "violation") {
+      return "Não há celular pareado nesta medida. A ocorrência aberta permanece.";
+    }
+    return "Não há celular pareado nesta medida. A última distância não entra em atenção.";
+  }
   if (track.zone !== "violation" && track.signal === "no_signal") {
     return "O celular da vítima parou de se comunicar. A última distância não entra em atenção.";
   }

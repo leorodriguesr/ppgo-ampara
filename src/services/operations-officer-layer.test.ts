@@ -6,6 +6,7 @@ import {
   officerMarkerTone,
   orderMarkers,
   selectedOfficerRadius,
+  trackMarkerStructure,
   withOfficerLayer,
 } from "@/services/operations-officer-layer";
 import type { OperationsOfficer, OperationsTrack } from "@/types/operations";
@@ -78,6 +79,43 @@ describe("camada dos policiais no acompanhamento", () => {
     assert.equal(officerMarkerTone(currentOfficer), "current");
     assert.match(officerMarkerLabel(staleOfficer), /posição desatualizada às/);
     assert.equal(officerMarkerTone(staleOfficer), "stale");
+  });
+
+  it("mantém o marcador quando só a coordenada muda", () => {
+    const moved = {
+      ...track,
+      signal: "stale_gps" as const,
+      distanceFresh: false,
+      victim: {
+        ...track.victim,
+        location: {
+          latitude: -16.69,
+          longitude: -49.26,
+          recordedAt: "2026-12-03T18:05:00.000Z",
+        },
+      },
+    };
+    assert.equal(trackMarkerStructure(track), trackMarkerStructure(moved));
+  });
+
+  it("troca a forma do marcador quando a zona ou o preso entram ou saem", () => {
+    const watch = { ...track, zone: "watch" as const };
+    const withoutInmate = {
+      ...track,
+      inmate: { ...track.inmate, location: null },
+    };
+    const pursuit = {
+      ...withoutInmate,
+      zone: "clear" as const,
+      supportPursuit: true,
+      inmate: track.inmate,
+    };
+    assert.notEqual(trackMarkerStructure(track), trackMarkerStructure(watch));
+    assert.notEqual(trackMarkerStructure(track), trackMarkerStructure(withoutInmate));
+    assert.notEqual(
+      trackMarkerStructure(withoutInmate),
+      trackMarkerStructure(pursuit),
+    );
   });
 
   it("mostra o raio só do policial selecionado", () => {

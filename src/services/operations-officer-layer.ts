@@ -14,6 +14,22 @@ export function officerMarkerTone(officer: OperationsOfficer) {
   return officer.current ? "current" : "stale";
 }
 
+/**
+ * Camadas do caso. Coordenada, sinal e frescor ficam de fora:
+ * o marcador já desenhado só muda de lugar.
+ */
+export function trackMarkerStructure(track: OperationsTrack) {
+  const active = track.zone === "watch" || track.zone === "violation";
+  const pursuit = track.supportPursuit === true;
+  const inmate = Boolean((active || pursuit) && track.inmate.location);
+  return [
+    track.zone,
+    track.zone === "watch" ? "watch" : "",
+    active ? "radius" : "",
+    inmate ? "inmate" : "",
+  ].join(":");
+}
+
 export function orderMarkers(tracks: OperationsTrack[]) {
   return tracks.map((track) => ({
     orderId: track.orderId,

@@ -3,19 +3,27 @@
 import { useEffect, useRef, useState } from "react";
 import type {
   Circle,
-  CircleMarker,
   Layer,
   LayerGroup,
   Map as LeafletMap,
   Marker,
+  Polyline,
 } from "leaflet";
 import "leaflet/dist/leaflet.css";
 
 import {
+  glidePosition,
+  parkedMarkerMotion,
+  planMarkerMove,
+  type MarkerMotion,
+} from "@/services/marker-motion";
+import {
   officerMarkerLabel,
   officerMarkerTone,
   selectedOfficerRadius,
+  trackMarkerStructure,
 } from "@/services/operations-officer-layer";
+import { monitoringIntervals } from "@/services/proximity-policy";
 import { supportPositionIsStale, supportRecordedLabel } from "@/lib/support-clock";
 import type {
   OperationsOfficer,
@@ -50,9 +58,24 @@ type OperationsMapProps = {
 type DrawnTrack = {
   kind: string;
   layers: Layer[];
-  victim: Marker | CircleMarker;
+  victim: Marker;
+  victimStale: boolean;
   inmate: Marker | null;
+  inmateIconKey: string;
   watch: Circle | null;
+  radius: Circle | null;
+};
+
+type HeldOfficer = {
+  marker: Marker;
+  stale: boolean;
+  clickable: boolean;
+};
+
+type OfficerScene = {
+  markers: Map<string, HeldOfficer>;
+  links: Map<string, Polyline>;
+  trails: Map<string, Polyline>;
   radius: Circle | null;
 };
 
@@ -93,6 +116,91 @@ function inmateIcon(
 
 function openOnClick(layer: Layer, orderId: string, onSelect: (orderId: string) => void) {
   layer.on("click", () => onSelect(orderId));
+}
+
+function victimTooltip(track: OperationsTrack, stale: boolean) {
+  const victim = track.victim.location;
+  if (!victim || !stale) return track.victim.name;
+  const recorded = new Intl.DateTimeFormat("pt-BR", {
+    timeZone: "America/Sao_Paulo",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(new Date(victim.recordedAt));
+  return `${track.victim.name} · posição desatualizada às ${recorded}`;
+}
+
+function inmateIconKey(track: OperationsTrack, inmateStale: boolean) {
+  return `${track.supportPursuit ? "violation" : track.zone}:${inmateStale ? "stale" : "fresh"}`;
+}
+
+function expectedTrackIntervalMs(zone: OperationsTrack["zone"]) {
+  if (zone === "violation") return monitoringIntervals.violationSeconds * 1000;
+  if (zone === "watch") return monitoringIntervals.watchSeconds * 1000;
+  return monitoringIntervals.farSeconds * 1000;
+}
+
+/** O policial ainda envia a cada 45s. O deslize acompanha esse intervalo. */
+const OFFICER_GLIDE_INTERVAL_MS = monitoringIntervals.farSeconds * 1000;
+
+type LatLngLayer = { setLatLng(latlng: [number, number]): void };
+
+function motionKey(actor: "v" | "i" | "o", id: string) {
+  return `${actor}:${id}`;
+}
+
+function parkFix(
+  motions: Map<string, MarkerMotion>,
+  key: string,
+  fix: { latitude: number; longitude: number; recordedAt: string },
+) {
+  const recordedAt = Date.parse(fix.recordedAt);
+  if (!Number.isFinite(recordedAt)) return;
+  motions.set(
+    key,
+    parkedMarkerMotion({
+      latitude: fix.latitude,
+      longitude: fix.longitude,
+      recordedAt,
+    }),
+  );
+}
+
+function followFix(
+  motions: Map<string, MarkerMotion>,
+  key: string,
+  marker: Marker,
+  fix: { latitude: number; longitude: number; recordedAt: string },
+  expectedIntervalMs: number,
+  kick: () => void,
+  follow: LatLngLayer[],
+) {
+  const recordedAt = Date.parse(fix.recordedAt);
+  const current = marker.getLatLng();
+  const plan = planMarkerMove({
+    previous: motions.get(key)?.accepted ?? null,
+    next: { latitude: fix.latitude, longitude: fix.longitude, recordedAt },
+    displayed: { latitude: current.lat, longitude: current.lng },
+    now: Date.now(),
+    startedAt: performance.now(),
+    expectedIntervalMs,
+  });
+  if (plan.kind === "ignore") return;
+  motions.set(key, plan.motion);
+  if (plan.kind === "snap") {
+    const point: [number, number] = [fix.latitude, fix.longitude];
+    marker.setLatLng(point);
+    for (const layer of follow) layer.setLatLng(point);
+    return;
+  }
+  kick();
+}
+
+function lineEnd(line: Polyline): [number, number] | null {
+  const raw = line.getLatLngs() as Array<{ lat: number; lng: number } | [number, number]>;
+  const end = raw[raw.length - 1];
+  if (!end) return null;
+  if (Array.isArray(end)) return [end[0], end[1]];
+  return [end.lat, end.lng];
 }
 
 function drawTrack(
@@ -143,23 +251,15 @@ function drawTrack(
   const marker: Marker = L.marker(victimPoint, { icon: victimIcon(L, stale) }).addTo(
     group,
   );
-  const recorded = new Intl.DateTimeFormat("pt-BR", {
-    timeZone: "America/Sao_Paulo",
-    hour: "2-digit",
-    minute: "2-digit",
-  }).format(new Date(victim.recordedAt));
-  marker.bindTooltip(
-    stale
-      ? `${track.victim.name} · posição desatualizada às ${recorded}`
-      : track.victim.name,
-    { direction: "top", offset: [0, -8] },
-  );
+  marker.bindTooltip(victimTooltip(track, stale), { direction: "top", offset: [0, -8] });
   openOnClick(marker, track.orderId, onSelect);
   layers.push(marker);
 
   let inmateMarker: Marker | null = null;
+  let inmateKey = "none";
   if ((active || pursuit) && inmate) {
     const inmateStale = pursuit && supportPositionIsStale(inmate.recordedAt, Date.now());
+    inmateKey = inmateIconKey(track, inmateStale);
     inmateMarker = L.marker([inmate.latitude, inmate.longitude], {
       icon: inmateIcon(L, pursuit ? "violation" : track.zone, inmateStale),
     })
@@ -175,26 +275,46 @@ function drawTrack(
   }
 
   return {
-    kind: `${track.zone}:${track.signal}:${track.locationGap}:${track.distanceFresh}`,
+    kind: trackMarkerStructure(track),
     layers,
     victim: marker,
+    victimStale: stale,
     inmate: inmateMarker,
+    inmateIconKey: inmateKey,
     watch,
     radius,
   };
 }
 
-function moveTrack(L: typeof import("leaflet"), drawn: DrawnTrack, track: OperationsTrack) {
+function moveTrack(
+  L: typeof import("leaflet"),
+  drawn: DrawnTrack,
+  track: OperationsTrack,
+  motions: Map<string, MarkerMotion>,
+  kick: () => void,
+) {
   const victim = track.victim.location;
   if (!victim) return;
-  const victimPoint: [number, number] = [victim.latitude, victim.longitude];
-  drawn.victim.setLatLng(victimPoint);
-  if (track.zone !== "clear") {
-    drawn.victim.setTooltipContent(track.victim.name);
+  const stale = !track.distanceFresh;
+  const intervalMs = expectedTrackIntervalMs(track.zone);
+  const follow: LatLngLayer[] = [];
+  if (drawn.watch) follow.push(drawn.watch);
+  if (drawn.radius) follow.push(drawn.radius);
+  followFix(
+    motions,
+    motionKey("v", track.orderId),
+    drawn.victim,
+    victim,
+    intervalMs,
+    kick,
+    follow,
+  );
+  if (drawn.victimStale !== stale) {
+    drawn.victim.setIcon(victimIcon(L, stale));
+    drawn.victimStale = stale;
   }
-  drawn.watch?.setLatLng(victimPoint);
+  drawn.victim.setTooltipContent(victimTooltip(track, stale));
   drawn.watch?.setRadius(track.watchRadiusMeters);
-  drawn.radius?.setLatLng(victimPoint);
   drawn.radius?.setRadius(track.radiusMeters);
 
   const inmate = track.inmate.location;
@@ -202,16 +322,216 @@ function moveTrack(L: typeof import("leaflet"), drawn: DrawnTrack, track: Operat
     const now = Date.now();
     const inmateStale =
       track.supportPursuit === true && supportPositionIsStale(inmate.recordedAt, now);
-    drawn.inmate.setLatLng([inmate.latitude, inmate.longitude]);
-    drawn.inmate.setIcon(
-      inmateIcon(L, track.supportPursuit ? "violation" : track.zone, inmateStale),
+    const iconKey = inmateIconKey(track, inmateStale);
+    followFix(
+      motions,
+      motionKey("i", track.orderId),
+      drawn.inmate,
+      inmate,
+      intervalMs,
+      kick,
+      [],
     );
+    if (drawn.inmateIconKey !== iconKey) {
+      drawn.inmate.setIcon(
+        inmateIcon(L, track.supportPursuit ? "violation" : track.zone, inmateStale),
+      );
+      drawn.inmateIconKey = iconKey;
+    }
     drawn.inmate.setTooltipContent(
       inmateStale
         ? supportRecordedLabel(track.inmate.name, inmate.recordedAt, now)
         : track.inmate.name,
     );
   }
+}
+
+function emptyOfficerScene(): OfficerScene {
+  return {
+    markers: new Map(),
+    links: new Map(),
+    trails: new Map(),
+    radius: null,
+  };
+}
+
+function dropMissing<T extends Layer>(kept: Set<string>, layers: Map<string, T>) {
+  for (const [key, layer] of layers) {
+    if (kept.has(key)) continue;
+    layer.remove();
+    layers.delete(key);
+  }
+}
+
+function displayedPoint(marker: Marker): [number, number] {
+  const at = marker.getLatLng();
+  return [at.lat, at.lng];
+}
+
+function syncOfficerScene(
+  L: typeof import("leaflet"),
+  group: LayerGroup,
+  scene: OfficerScene,
+  input: {
+    officers: OperationsOfficer[];
+    officerTrails: OperationsOfficerTrail[];
+    pursuitLinks: OperationsPursuitLink[];
+    showOfficers: boolean;
+    selectedOfficerId: string | null;
+    onSelectOfficer: (officerId: string) => void;
+    motions: Map<string, MarkerMotion>;
+    kick: () => void;
+  },
+) {
+  const names = new Map(input.officers.map((officer) => [officer.id, officer.name]));
+  const visible = input.showOfficers
+    ? input.officers
+    : input.officers.filter((officer) =>
+        input.pursuitLinks.some((link) => link.officerId === officer.id),
+      );
+  const markerKeys = new Set<string>();
+  for (const officer of visible) {
+    markerKeys.add(officer.id);
+    const stale = officerMarkerTone(officer) === "stale";
+    const held = scene.markers.get(officer.id);
+    const key = motionKey("o", officer.id);
+    if (!held) {
+      const marker = L.marker([officer.latitude, officer.longitude], {
+        icon: officerIcon(L, stale),
+        zIndexOffset: 500,
+      })
+        .bindTooltip(officerMarkerLabel(officer), {
+          direction: "top",
+          offset: [0, -8],
+        })
+        .addTo(group);
+      if (input.showOfficers) {
+        marker.on("click", () => input.onSelectOfficer(officer.id));
+      }
+      scene.markers.set(officer.id, {
+        marker,
+        stale,
+        clickable: input.showOfficers,
+      });
+      parkFix(input.motions, key, officer);
+      continue;
+    }
+    followFix(
+      input.motions,
+      key,
+      held.marker,
+      officer,
+      OFFICER_GLIDE_INTERVAL_MS,
+      input.kick,
+      [],
+    );
+    if (held.stale !== stale) {
+      held.marker.setIcon(officerIcon(L, stale));
+      held.stale = stale;
+    }
+    held.marker.setTooltipContent(officerMarkerLabel(officer));
+    if (held.clickable !== input.showOfficers) {
+      held.marker.off("click");
+      if (input.showOfficers) {
+        held.marker.on("click", () => input.onSelectOfficer(officer.id));
+      }
+      held.clickable = input.showOfficers;
+    }
+  }
+  for (const [id, held] of scene.markers) {
+    if (markerKeys.has(id)) continue;
+    held.marker.remove();
+    scene.markers.delete(id);
+    input.motions.delete(motionKey("o", id));
+  }
+
+  const linkKeys = new Set<string>();
+  for (const link of input.pursuitLinks) {
+    const officer = input.officers.find((item) => item.id === link.officerId);
+    const held = scene.markers.get(link.officerId);
+    if (!officer || !held) continue;
+    const key = `${link.officerId}:${link.orderId}`;
+    linkKeys.add(key);
+    const latlngs: [number, number][] = [
+      displayedPoint(held.marker),
+      [link.latitude, link.longitude],
+    ];
+    const label = names.get(officer.id) ?? "Apoio policial";
+    const existing = scene.links.get(key);
+    if (existing) {
+      existing.setLatLngs(latlngs);
+      existing.setTooltipContent(label);
+    } else {
+      scene.links.set(
+        key,
+        L.polyline(latlngs, {
+          color: "#C62828",
+          weight: 3,
+          opacity: 0.9,
+          dashArray: "6 8",
+        })
+          .bindTooltip(label, { sticky: true })
+          .addTo(group),
+      );
+    }
+  }
+  dropMissing(linkKeys, scene.links);
+
+  const trailKeys = new Set<string>();
+  for (const trail of input.officerTrails) {
+    const accompanying = input.pursuitLinks.some(
+      (link) => link.officerId === trail.officerId && link.orderId === trail.orderId,
+    );
+    if (!input.showOfficers && !accompanying) continue;
+    if (trail.points.length < 2) continue;
+    const key = `${trail.officerId}:${trail.orderId}`;
+    trailKeys.add(key);
+    const latlngs = trail.points.map(
+      (point) => [point.latitude, point.longitude] as [number, number],
+    );
+    const label = names.get(trail.officerId) ?? "Apoio policial";
+    const existing = scene.trails.get(key);
+    if (existing) {
+      existing.setLatLngs(latlngs);
+      existing.setTooltipContent(label);
+    } else {
+      scene.trails.set(
+        key,
+        L.polyline(latlngs, { color: "#0F766E", weight: 4, opacity: 0.85 })
+          .bindTooltip(label, { sticky: true })
+          .addTo(group),
+      );
+    }
+  }
+  dropMissing(trailKeys, scene.trails);
+
+  const radius = input.showOfficers
+    ? selectedOfficerRadius(input.officers, input.selectedOfficerId)
+    : null;
+  if (!radius) {
+    scene.radius?.remove();
+    scene.radius = null;
+    return;
+  }
+  const selected = input.selectedOfficerId
+    ? scene.markers.get(input.selectedOfficerId)
+    : undefined;
+  const center: [number, number] = selected
+    ? displayedPoint(selected.marker)
+    : [radius.latitude, radius.longitude];
+  if (!scene.radius) {
+    scene.radius = L.circle(center, {
+      radius: radius.radiusMeters,
+      color: "#0F766E",
+      weight: 2,
+      fillColor: "#0F766E",
+      fillOpacity: 0.08,
+      interactive: false,
+    }).addTo(group);
+    return;
+  }
+  scene.radius.setLatLng(center);
+  scene.radius.setRadius(radius.radiusMeters);
 }
 
 const DEFAULT_PADDING: MapPadding = {
@@ -253,22 +573,89 @@ export function OperationsMap({
   const groupRef = useRef<LayerGroup | null>(null);
   const officerGroupRef = useRef<LayerGroup | null>(null);
   const drawnRef = useRef<Map<string, DrawnTrack>>(new Map());
+  const officerSceneRef = useRef<OfficerScene>(emptyOfficerScene());
+  const motionRef = useRef<Map<string, MarkerMotion>>(new Map());
+  const rafRef = useRef(0);
+  const stepRef = useRef<(now: number) => boolean>(() => false);
   const fittedRef = useRef("");
   const focusRequestRef = useRef("");
   const onSelectRef = useRef(onSelect);
   const onOpenRef = useRef(onOpen);
   const onSelectOfficerRef = useRef(onSelectOfficer);
   const paddingRef = useRef(padding);
+  const selectedOfficerIdRef = useRef(selectedOfficerId);
   const [mapReady, setMapReady] = useState(false);
   onSelectRef.current = onSelect;
   onOpenRef.current = onOpen;
   onSelectOfficerRef.current = onSelectOfficer;
   paddingRef.current = padding;
+  selectedOfficerIdRef.current = selectedOfficerId;
+
+  stepRef.current = (now: number) => {
+    let moving = false;
+    for (const [key, motion] of motionRef.current) {
+      if (!motion.glide) continue;
+      const at = glidePosition(motion.glide, now);
+      const point: [number, number] = [at.latitude, at.longitude];
+      if (key.startsWith("v:")) {
+        const drawn = drawnRef.current.get(key.slice(2));
+        if (!drawn) {
+          motion.glide = null;
+          continue;
+        }
+        drawn.victim.setLatLng(point);
+        drawn.watch?.setLatLng(point);
+        drawn.radius?.setLatLng(point);
+      } else if (key.startsWith("i:")) {
+        const drawn = drawnRef.current.get(key.slice(2));
+        if (!drawn?.inmate) {
+          motion.glide = null;
+          continue;
+        }
+        drawn.inmate.setLatLng(point);
+      } else if (key.startsWith("o:")) {
+        const officerId = key.slice(2);
+        const held = officerSceneRef.current.markers.get(officerId);
+        if (!held) {
+          motion.glide = null;
+          continue;
+        }
+        held.marker.setLatLng(point);
+        for (const [linkKey, line] of officerSceneRef.current.links) {
+          if (!linkKey.startsWith(`${officerId}:`)) continue;
+          const end = lineEnd(line);
+          if (!end) continue;
+          line.setLatLngs([point, end]);
+        }
+        if (
+          selectedOfficerIdRef.current === officerId &&
+          officerSceneRef.current.radius
+        ) {
+          officerSceneRef.current.radius.setLatLng(point);
+        }
+      }
+      if (at.done) motion.glide = null;
+      else moving = true;
+    }
+    return moving;
+  };
+
+  const kickMotion = () => {
+    if (rafRef.current) return;
+    const loop = (now: number) => {
+      const moving = stepRef.current(now);
+      rafRef.current = moving ? window.requestAnimationFrame(loop) : 0;
+    };
+    rafRef.current = window.requestAnimationFrame(loop);
+  };
 
   useEffect(() => {
     const host = hostRef.current;
     if (!host || mapRef.current) return;
     let cancelled = false;
+    const drawn = drawnRef.current;
+    const motions = motionRef.current;
+    const raf = rafRef;
 
     void import("leaflet").then((L) => {
       if (cancelled || !hostRef.current || mapRef.current) return;
@@ -293,7 +680,11 @@ export function OperationsMap({
       mapRef.current = null;
       groupRef.current = null;
       officerGroupRef.current = null;
-      drawnRef.current.clear();
+      if (raf.current) window.cancelAnimationFrame(raf.current);
+      raf.current = 0;
+      motions.clear();
+      drawn.clear();
+      officerSceneRef.current = emptyOfficerScene();
       setMapReady(false);
     };
   }, []);
@@ -337,7 +728,8 @@ export function OperationsMap({
         }
 
         const current = drawnRef.current.get(track.orderId);
-        if (current && current.kind !== track.zone) {
+        const nextKind = trackMarkerStructure(track);
+        if (current && current.kind !== nextKind) {
           for (const layer of current.layers) layer.remove();
           drawnRef.current.delete(track.orderId);
         }
@@ -352,9 +744,19 @@ export function OperationsMap({
             (orderId) => (onOpenRef.current ?? onSelectRef.current)(orderId),
             showAllVictims,
           );
-          if (created) drawnRef.current.set(track.orderId, created);
+          if (created) {
+            drawnRef.current.set(track.orderId, created);
+            parkFix(motionRef.current, motionKey("v", track.orderId), victim);
+            if (created.inmate && track.inmate.location) {
+              parkFix(
+                motionRef.current,
+                motionKey("i", track.orderId),
+                track.inmate.location,
+              );
+            }
+          }
         } else {
-          moveTrack(L, drawn, track);
+          moveTrack(L, drawn, track, motionRef.current, kickMotion);
         }
       }
 
@@ -362,6 +764,8 @@ export function OperationsMap({
         if (seen.has(orderId)) continue;
         for (const layer of drawn.layers) layer.remove();
         drawnRef.current.delete(orderId);
+        motionRef.current.delete(motionKey("v", orderId));
+        motionRef.current.delete(motionKey("i", orderId));
       }
 
       if (!map) return;
@@ -404,72 +808,16 @@ export function OperationsMap({
 
     void import("leaflet").then((L) => {
       if (cancelled || !officerGroupRef.current) return;
-      group.clearLayers();
-      const names = new Map(officers.map((officer) => [officer.id, officer.name]));
-      for (const link of pursuitLinks) {
-        const officer = officers.find((item) => item.id === link.officerId);
-        if (!officer) continue;
-        L.polyline(
-          [
-            [officer.latitude, officer.longitude],
-            [link.latitude, link.longitude],
-          ],
-          { color: "#C62828", weight: 3, opacity: 0.9, dashArray: "6 8" },
-        )
-          .bindTooltip(names.get(officer.id) ?? "Apoio policial", { sticky: true })
-          .addTo(group);
-        if (!showOfficers) {
-          L.marker([officer.latitude, officer.longitude], {
-            icon: officerIcon(L, officerMarkerTone(officer) === "stale"),
-            zIndexOffset: 500,
-          })
-            .bindTooltip(officerMarkerLabel(officer), {
-              direction: "top",
-              offset: [0, -8],
-            })
-            .addTo(group);
-        }
-      }
-      for (const trail of officerTrails) {
-        const accompanying = pursuitLinks.some(
-          (link) => link.officerId === trail.officerId && link.orderId === trail.orderId,
-        );
-        if (!showOfficers && !accompanying) continue;
-        if (trail.points.length < 2) continue;
-        L.polyline(
-          trail.points.map((point) => [point.latitude, point.longitude]),
-          { color: "#0F766E", weight: 4, opacity: 0.85 },
-        )
-          .bindTooltip(names.get(trail.officerId) ?? "Apoio policial", {
-            sticky: true,
-          })
-          .addTo(group);
-      }
-      if (!showOfficers) return;
-      for (const officer of officers) {
-        const stale = officerMarkerTone(officer) === "stale";
-        const marker = L.marker([officer.latitude, officer.longitude], {
-          icon: officerIcon(L, stale),
-          zIndexOffset: 500,
-        })
-          .bindTooltip(officerMarkerLabel(officer), {
-            direction: "top",
-            offset: [0, -8],
-          })
-          .addTo(group);
-        marker.on("click", () => onSelectOfficerRef.current?.(officer.id));
-      }
-      const radius = selectedOfficerRadius(officers, selectedOfficerId);
-      if (radius) {
-        L.circle([radius.latitude, radius.longitude], {
-          radius: radius.radiusMeters,
-          color: "#0F766E",
-          weight: 2,
-          fillColor: "#0F766E",
-          fillOpacity: 0.08,
-          interactive: false,
-        }).addTo(group);
-      }
+      syncOfficerScene(L, group, officerSceneRef.current, {
+        officers,
+        officerTrails,
+        pursuitLinks,
+        showOfficers,
+        selectedOfficerId,
+        onSelectOfficer: (officerId) => onSelectOfficerRef.current?.(officerId),
+        motions: motionRef.current,
+        kick: kickMotion,
+      });
     });
 
     return () => {

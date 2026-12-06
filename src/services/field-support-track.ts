@@ -256,6 +256,47 @@ export function pursuitAnchor(input: {
   );
 }
 
+export type InmateFix = SupportLatLng & {
+  recordedAt: string;
+  /** Mock da medida. Não entra na escolha da posição real. */
+  simulated?: boolean;
+};
+
+function inmateFixTime(fix: InmateFix | null | undefined) {
+  if (!fix) return null;
+  if (!Number.isFinite(fix.latitude) || !Number.isFinite(fix.longitude)) return null;
+  const time = Date.parse(fix.recordedAt);
+  if (!Number.isFinite(time)) return null;
+  return time;
+}
+
+/**
+ * Posição real mais recente entre a consulta da vítima e a do policial.
+ * Os dois recordedAt são relógio do servidor, não o GPS da tornozeleira.
+ * Empate fica na consulta da vítima.
+ */
+export function selectInmateFix(input: {
+  fromVictim: InmateFix | null;
+  fromOfficer: InmateFix | null;
+  lastKnown?: InmateFix | null;
+}) {
+  const ranked = [
+    { fix: input.fromVictim, tie: 0 },
+    { fix: input.fromOfficer, tie: 1 },
+  ].flatMap((candidate) => {
+    if (!candidate.fix || candidate.fix.simulated) return [];
+    const time = inmateFixTime(candidate.fix);
+    if (time == null) return [];
+    return [{ ...candidate, time }];
+  });
+  ranked.sort((a, b) => b.time - a.time || a.tie - b.tie);
+  const chosen = ranked[0]?.fix;
+  if (chosen) return chosen;
+  const last = input.lastKnown;
+  if (!last || last.simulated || inmateFixTime(last) == null) return null;
+  return last;
+}
+
 export function trailsForBoard(input: {
   points: Array<{
     officerId: string;
@@ -629,6 +670,7 @@ export async function listPostViolationPursuits(db: SupportDb = prisma) {
       lastInmateLongitude: true,
       lastInmateAt: true,
       updatedAt: true,
+      isSimulation: true,
     },
   });
   if (orders.length === 0) return [];
@@ -667,34 +709,45 @@ export async function listPostViolationPursuits(db: SupportDb = prisma) {
   return orders.flatMap((order) => {
     const violation = violationByOrder.get(order.id);
     const first = firstByOrder.get(order.id);
+    const latestPursuitInmate = first
+      ? {
+          latitude: first.latitude,
+          longitude: first.longitude,
+          recordedAt: first.recordedAt.toISOString(),
+          simulated: order.isSimulation,
+        }
+      : null;
+    const violationInmate = violation
+      ? {
+          latitude: violation.inmateLatitude,
+          longitude: violation.inmateLongitude,
+          recordedAt: violation.recordedAt.toISOString(),
+          simulated: order.isSimulation,
+        }
+      : null;
+    const lastInmate =
+      order.lastInmateLatitude != null && order.lastInmateLongitude != null
+        ? {
+            latitude: order.lastInmateLatitude,
+            longitude: order.lastInmateLongitude,
+            recordedAt: (order.lastInmateAt ?? order.updatedAt).toISOString(),
+            simulated: order.isSimulation,
+          }
+        : null;
     const anchor = pursuitAnchor({
-      latestPursuitInmate: first
-        ? {
-            latitude: first.latitude,
-            longitude: first.longitude,
-            recordedAt: first.recordedAt.toISOString(),
-          }
-        : null,
-      violationInmate: violation
-        ? {
-            latitude: violation.inmateLatitude,
-            longitude: violation.inmateLongitude,
-            recordedAt: violation.recordedAt.toISOString(),
-          }
-        : null,
-      lastInmate:
-        order.lastInmateLatitude != null && order.lastInmateLongitude != null
-          ? {
-              latitude: order.lastInmateLatitude,
-              longitude: order.lastInmateLongitude,
-              recordedAt: (order.lastInmateAt ?? order.updatedAt).toISOString(),
-            }
-          : null,
+      latestPursuitInmate,
+      violationInmate,
+      lastInmate,
     });
     if (!anchor) return [];
     return [{
       orderId: order.id,
       anchor,
+      marker: selectInmateFix({
+        fromVictim: lastInmate,
+        fromOfficer: latestPursuitInmate,
+        lastKnown: violationInmate,
+      }),
       officerIds: officerIdsByPublicId.get(order.publicId) ?? [],
       inmateRoute: inmateRouteByPublicId.get(order.publicId) === true,
     }];

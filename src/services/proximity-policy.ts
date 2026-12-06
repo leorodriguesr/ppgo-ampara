@@ -4,7 +4,12 @@ import type { GeofenceEvaluationInput } from "@/types/geofence";
 
 export type GeofenceState = GeofenceEvaluationInput["currentState"];
 
-export type DeviceSignal = "ok" | "no_signal" | "stale_gps" | "no_background";
+export type DeviceSignal =
+  | "ok"
+  | "no_signal"
+  | "stale_gps"
+  | "no_background"
+  | "unpaired";
 
 export type OperationsZone = "violation" | "watch" | "clear";
 
@@ -170,6 +175,28 @@ export function assessDeviceSignal(input: {
     : Number.POSITIVE_INFINITY;
   if (gpsAge > FRESH_FIX_MS) return "stale_gps";
   return "ok";
+}
+
+/**
+ * Sinal mostrado no acompanhamento.
+ * Sem aparelho ativo o último contato não vira falta de comunicação.
+ */
+export function signalOnBoard(input: {
+  hasActiveDevice: boolean;
+  now: Date;
+  lastContactAt: Date | null;
+  lastGpsAt: Date | null;
+  gpsOffAt?: Date | null;
+  expectedSeconds: number;
+  backgroundEnabled: boolean | null;
+}): DeviceSignal {
+  if (!input.hasActiveDevice) return "unpaired";
+  return assessDeviceSignal(input);
+}
+
+/** A lista de sem sinal só reúne aparelho ainda pareado e fora do acompanhamento. */
+export function listedAsSilent(signal: DeviceSignal) {
+  return signal !== "ok" && signal !== "unpaired";
 }
 
 /** Distância só é atual com sinal em dia e consulta do preso confirmada. */

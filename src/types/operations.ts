@@ -29,7 +29,12 @@ export type OperationsPoint = {
 
 export type OperationsZone = "violation" | "watch" | "clear";
 
-export type DeviceSignal = "ok" | "no_signal" | "stale_gps" | "no_background";
+export type DeviceSignal =
+  | "ok"
+  | "no_signal"
+  | "stale_gps"
+  | "no_background"
+  | "unpaired";
 
 export type OperationsTrack = {
   orderId: string;

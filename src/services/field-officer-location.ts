@@ -21,6 +21,12 @@ export const OFFICER_CURRENT_WINDOW_MS = Math.max(
 /** Teto já usado no projeto. Acima disso o ponto fica guardado e deixa de ser centro atual. */
 export const OFFICER_USABLE_ACCURACY_METERS = 500;
 
+/** Rota iniciada usa o mesmo ciclo da violação. Sem rota, o envio segue em 45s. */
+export function officerNextSendSeconds(routeStartedAt: Date | null) {
+  if (routeStartedAt) return monitoringIntervals.violationSeconds;
+  return monitoringIntervals.farSeconds;
+}
+
 export function officerFixIsCurrent(input: {
   now: Date;
   lastContactAt: Date | null;
@@ -161,6 +167,7 @@ export async function recordFieldOfficerLocation(
       gpsOffAt: true,
       latitude: true,
       longitude: true,
+      routeStartedAt: true,
     },
   });
 
@@ -174,7 +181,7 @@ export async function recordFieldOfficerLocation(
       gpsOffAt: stored?.gpsOffAt ?? null,
     }),
     receivedAt: now.toISOString(),
-    nextSendSeconds: monitoringIntervals.farSeconds,
+    nextSendSeconds: officerNextSendSeconds(stored?.routeStartedAt ?? null),
     latitude: stored?.latitude ?? null,
     longitude: stored?.longitude ?? null,
   };

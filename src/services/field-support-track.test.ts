@@ -8,6 +8,7 @@ import {
   officerTrackPhase,
   pursuitAnchor,
   reportSupportFrom,
+  selectInmateFix,
   routeFollowIsLive,
   shouldAppendInmatePoint,
   shouldLookupInmateFromOfficer,
@@ -281,6 +282,92 @@ describe("percurso do apoio policial", () => {
         violationOpen: false,
       }),
       false,
+    );
+  });
+
+  it("escolhe a posição real mais recente do agressor", () => {
+    const fromVictim = {
+      latitude: 5,
+      longitude: 6,
+      recordedAt: "2026-12-04T18:20:00.000Z",
+    };
+    const fromOfficer = {
+      latitude: 3,
+      longitude: 4,
+      recordedAt: "2026-12-04T18:10:00.000Z",
+    };
+    const lastKnown = {
+      latitude: 1,
+      longitude: 2,
+      recordedAt: "2026-12-04T18:00:00.000Z",
+    };
+    assert.equal(
+      selectInmateFix({ fromVictim, fromOfficer, lastKnown })?.latitude,
+      5,
+    );
+    assert.equal(
+      selectInmateFix({
+        fromVictim: { ...fromVictim, recordedAt: "2026-12-04T18:05:00.000Z" },
+        fromOfficer: { ...fromOfficer, recordedAt: "2026-12-04T18:30:00.000Z" },
+        lastKnown,
+      })?.latitude,
+      3,
+    );
+    assert.equal(
+      selectInmateFix({ fromVictim: null, fromOfficer, lastKnown })?.latitude,
+      3,
+    );
+    assert.equal(
+      selectInmateFix({ fromVictim, fromOfficer: null, lastKnown })?.latitude,
+      5,
+    );
+    const tied = selectInmateFix({
+      fromVictim,
+      fromOfficer: { ...fromOfficer, recordedAt: fromVictim.recordedAt },
+      lastKnown,
+    });
+    assert.equal(tied?.latitude, 5);
+    assert.equal(
+      selectInmateFix({
+        fromVictim,
+        fromOfficer: { ...fromOfficer, recordedAt: fromVictim.recordedAt },
+        lastKnown,
+      })?.latitude,
+      tied?.latitude,
+    );
+    assert.equal(
+      selectInmateFix({ fromVictim: null, fromOfficer: null, lastKnown })?.latitude,
+      1,
+    );
+    assert.equal(
+      selectInmateFix({
+        fromVictim: null,
+        fromOfficer: { ...fromOfficer, simulated: true },
+        lastKnown,
+      })?.latitude,
+      1,
+    );
+    assert.equal(
+      selectInmateFix({
+        fromVictim,
+        fromOfficer: {
+          latitude: 9,
+          longitude: 9,
+          recordedAt: "2026-12-04T18:40:00.000Z",
+          simulated: true,
+        },
+        lastKnown,
+      })?.latitude,
+      5,
+    );
+    const seen = selectInmateFix({ fromVictim, fromOfficer, lastKnown });
+    assert.equal(
+      selectInmateFix({
+        fromVictim,
+        fromOfficer: { ...fromOfficer, recordedAt: "2026-12-04T18:01:00.000Z" },
+        lastKnown,
+      })?.latitude,
+      seen?.latitude,
     );
   });
 
