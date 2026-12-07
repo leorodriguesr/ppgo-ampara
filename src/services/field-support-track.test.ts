@@ -2,6 +2,14 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import {
+  selectCurrentInmateFix,
+  shouldLookupInmateFromOfficer,
+  INMATE_FIX_WINDOW_MS,
+  victimInmateCandidate,
+} from "@/services/inmate-fix";
+import { OFFICER_CURRENT_WINDOW_MS } from "@/services/field-officer-location";
+import { SUPPORT_CURRENT_MS } from "@/lib/support-clock";
+import {
   activeRouteDestination,
   activeRouteLinks,
   boardEpisodeStartedAt,
@@ -11,7 +19,6 @@ import {
   selectInmateFix,
   routeFollowIsLive,
   shouldAppendInmatePoint,
-  shouldLookupInmateFromOfficer,
   shouldStoreOfficerPoint,
   supportMoved,
   trailsForBoard,
@@ -250,38 +257,137 @@ describe("percurso do apoio policial", () => {
     ]);
   });
 
-  it("consulta o preso a partir do policial só com rota até o agressor e violação encerrada", () => {
+  it("consulta o Guardião pelo policial só sem posição válida das duas fontes", () => {
+    const now = new Date("2026-12-07T18:00:00.000Z");
+    const fresh = new Date(now.getTime() - 10_000);
+    const stale = new Date(now.getTime() - INMATE_FIX_WINDOW_MS - 1);
+    const victim = { latitude: 1, longitude: 1, recordedAt: fresh };
+    const officer = { latitude: 2, longitude: 2, recordedAt: fresh };
+    assert.equal(INMATE_FIX_WINDOW_MS, OFFICER_CURRENT_WINDOW_MS);
+    assert.equal(INMATE_FIX_WINDOW_MS, SUPPORT_CURRENT_MS);
     assert.equal(
       shouldLookupInmateFromOfficer({
         routeMatchesOrder: true,
         targetsInmate: true,
-        violationOpen: true,
-      }),
-      false,
-    );
-    assert.equal(
-      shouldLookupInmateFromOfficer({
-        routeMatchesOrder: true,
-        targetsInmate: false,
-        violationOpen: false,
-      }),
-      false,
-    );
-    assert.equal(
-      shouldLookupInmateFromOfficer({
-        routeMatchesOrder: true,
-        targetsInmate: true,
-        violationOpen: false,
+        now,
+        victim: null,
+        officer: null,
       }),
       true,
     );
     assert.equal(
       shouldLookupInmateFromOfficer({
-        routeMatchesOrder: false,
+        routeMatchesOrder: true,
         targetsInmate: true,
-        violationOpen: false,
+        now,
+        victim,
+        officer: null,
       }),
       false,
+    );
+    assert.equal(
+      shouldLookupInmateFromOfficer({
+        routeMatchesOrder: true,
+        targetsInmate: true,
+        now,
+        victim: null,
+        officer,
+      }),
+      false,
+    );
+    assert.equal(
+      shouldLookupInmateFromOfficer({
+        routeMatchesOrder: true,
+        targetsInmate: true,
+        now,
+        victim: { ...victim, recordedAt: stale },
+        officer: { ...officer, recordedAt: stale },
+      }),
+      true,
+    );
+    assert.equal(
+      shouldLookupInmateFromOfficer({
+        routeMatchesOrder: true,
+        targetsInmate: false,
+        now,
+        victim: null,
+        officer: null,
+      }),
+      false,
+    );
+    assert.equal(
+      shouldLookupInmateFromOfficer({
+        routeMatchesOrder: false,
+        targetsInmate: true,
+        now,
+        victim: null,
+        officer: null,
+      }),
+      false,
+    );
+  });
+
+  it("escolhe a posição válida mais recente e o empate fica com a vítima", () => {
+    const now = new Date("2026-12-07T18:00:00.000Z");
+    const victim = {
+      latitude: 5,
+      longitude: 6,
+      recordedAt: new Date(now.getTime() - 20_000),
+    };
+    const officer = {
+      latitude: 3,
+      longitude: 4,
+      recordedAt: new Date(now.getTime() - 10_000),
+    };
+    assert.equal(
+      selectCurrentInmateFix({ now, victim, officer })?.latitude,
+      3,
+    );
+    assert.equal(
+      selectCurrentInmateFix({
+        now,
+        victim,
+        officer: { ...officer, recordedAt: victim.recordedAt },
+      })?.source,
+      "victim",
+    );
+    assert.equal(
+      selectCurrentInmateFix({
+        now,
+        victim: { ...victim, recordedAt: new Date(now.getTime() - INMATE_FIX_WINDOW_MS - 1) },
+        officer,
+      })?.source,
+      "officer",
+    );
+    assert.equal(
+      selectCurrentInmateFix({
+        now,
+        victim: { ...victim, recordedAt: new Date(now.getTime() - INMATE_FIX_WINDOW_MS - 1) },
+        officer: { ...officer, recordedAt: new Date(now.getTime() - INMATE_FIX_WINDOW_MS - 1) },
+      }),
+      null,
+    );
+    assert.equal(
+      victimInmateCandidate({
+        lookupStatus: "OUT_OF_WINDOW",
+        latitude: 1,
+        longitude: 2,
+        recordedAt: victim.recordedAt,
+      }),
+      null,
+    );
+    assert.equal(
+      selectCurrentInmateFix({
+        now,
+        victim: victimInmateCandidate({
+          lookupStatus: "OUT_OF_WINDOW",
+          latitude: 1,
+          longitude: 2,
+          recordedAt: victim.recordedAt,
+        }),
+        officer,
+      })?.source,
+      "officer",
     );
   });
 

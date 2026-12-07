@@ -5,6 +5,11 @@ import { haversineDistanceMeters } from "@/lib/geo";
 import { prisma } from "@/lib/prisma";
 import { officerFixIsCurrent } from "@/services/field-officer-location";
 import {
+  selectCurrentInmateFix,
+  victimInmateCandidate,
+  type InmateSourceFix,
+} from "@/services/inmate-fix";
+import {
   distanceIsCurrent,
   expectedIntervalSeconds,
   listedAsSilent,
@@ -301,32 +306,117 @@ export async function listOperationsOfficers(
   });
 }
 
-function showSelectedInmate(
+export function placeOperationalInmate(
+  track: OperationsTrack,
+  input: {
+    now: Date;
+    lookupStatus: string;
+    latitude: number | null;
+    longitude: number | null;
+    recordedAt: Date | null;
+    inmateRouteActive: boolean;
+    officerFix: InmateSourceFix | null;
+  },
+): OperationsTrack {
+  const selected = selectCurrentInmateFix({
+    now: input.now,
+    victim: victimInmateCandidate({
+      lookupStatus: input.lookupStatus,
+      latitude: input.latitude,
+      longitude: input.longitude,
+      recordedAt: input.recordedAt,
+    }),
+    officer: input.inmateRouteActive ? input.officerFix : null,
+  });
+  return {
+    ...track,
+    inmate: {
+      ...track.inmate,
+      location: selected
+        ? {
+            latitude: selected.latitude,
+            longitude: selected.longitude,
+            recordedAt: selected.recordedAt.toISOString(),
+          }
+        : null,
+    },
+  };
+}
+
+function flagPostViolationPursuits(
   tracks: OperationsTrack[],
-  pursuits: Array<{
-    orderId: string;
-    marker: {
-      latitude: number;
-      longitude: number;
-      recordedAt: string;
-    } | null;
-  }>,
+  pursuits: Array<{ orderId: string }>,
 ) {
-  const byOrder = new Map(pursuits.map((pursuit) => [pursuit.orderId, pursuit.marker]));
-  return tracks.map((track) => {
-    const marker = byOrder.get(track.orderId);
-    if (!marker) return track;
-    return {
-      ...track,
-      inmate: {
-        ...track.inmate,
-        location: {
-          latitude: marker.latitude,
-          longitude: marker.longitude,
-          recordedAt: marker.recordedAt,
-        },
+  const ids = new Set(pursuits.map((pursuit) => pursuit.orderId));
+  return tracks.map((track) =>
+    ids.has(track.orderId) ? { ...track, supportPursuit: true as const } : track,
+  );
+}
+
+async function applyOperationalInmates(
+  orders: Awaited<ReturnType<typeof queryBoardOrders>>,
+  tracks: OperationsTrack[],
+  now: Date,
+) {
+  const routes = await prisma.fieldOfficer.findMany({
+    where: {
+      removedAt: null,
+      routeStartedAt: { not: null },
+      routeTarget: "inmate",
+      routeOccurrencePublicId: { in: orders.map((order) => order.publicId) },
+    },
+    select: { routeOccurrencePublicId: true },
+  });
+  const active = new Set(
+    routes.flatMap((route) =>
+      route.routeOccurrencePublicId ? [route.routeOccurrencePublicId] : [],
+    ),
+  );
+  const routedIds = orders.flatMap((order) =>
+    active.has(order.publicId) ? [order.id] : [],
+  );
+  const points =
+    routedIds.length === 0
+      ? []
+      : await prisma.pursuitInmatePoint.findMany({
+          where: { protectionOrderId: { in: routedIds } },
+          orderBy: { recordedAt: "desc" as const },
+          distinct: ["protectionOrderId"],
+          select: {
+            protectionOrderId: true,
+            latitude: true,
+            longitude: true,
+            recordedAt: true,
+          },
+        });
+  const officerByOrder = new Map(
+    points.map((point) => [
+      point.protectionOrderId,
+      {
+        latitude: point.latitude,
+        longitude: point.longitude,
+        recordedAt: point.recordedAt,
       },
-    };
+    ]),
+  );
+  const byId = new Map(orders.map((order) => [order.id, order]));
+  return tracks.map((track) => {
+    const order = byId.get(track.orderId);
+    if (!order) return track;
+    const inmateRouteActive = active.has(order.publicId);
+    const hasVictimFix =
+      order.lastInmateLatitude != null && order.lastInmateLongitude != null;
+    if (!inmateRouteActive && !hasVictimFix) return track;
+    if (track.zone === "clear" && track.supportPursuit !== true) return track;
+    return placeOperationalInmate(track, {
+      now,
+      lookupStatus: order.lookupStatus,
+      latitude: order.lastInmateLatitude,
+      longitude: order.lastInmateLongitude,
+      recordedAt: order.lastInmateAt,
+      inmateRouteActive,
+      officerFix: inmateRouteActive ? (officerByOrder.get(order.id) ?? null) : null,
+    });
   });
 }
 
@@ -389,25 +479,17 @@ export async function getOperationsBoard(options?: {
     listOperationsOfficers(),
     listPostViolationPursuits(),
   ]);
-  const pursuitByOrder = new Map(pursuits.map((pursuit) => [pursuit.orderId, pursuit]));
-  const anchored = buildTracks(orders, now).map((track) => {
-    const shown = {
-      ...track,
-      zone: zoneOnBoard(track.zone, track.signal),
-    };
-    const pursuit = pursuitByOrder.get(track.orderId);
-    if (!pursuit) return shown;
-    return {
-      ...shown,
-      supportPursuit: true,
-      inmate: {
-        ...shown.inmate,
-        location: pursuit.anchor,
-      },
-    };
-  });
-  const routed = await attachActiveRoutes(anchored, now);
-  const tracks = showSelectedInmate(routed.tracks, pursuits);
+  const shown = buildTracks(orders, now).map((track) => ({
+    ...track,
+    zone: zoneOnBoard(track.zone, track.signal),
+  }));
+  const placed = await applyOperationalInmates(
+    orders,
+    flagPostViolationPursuits(shown, pursuits),
+    now,
+  );
+  const routed = await attachActiveRoutes(placed, now);
+  const tracks = routed.tracks;
   const visible = options?.includeClear
     ? tracks
     : tracks.filter((track) => track.zone !== "clear" || track.supportPursuit);
@@ -447,25 +529,17 @@ export async function getOperationsTrack(orderId: string) {
     listOperationsOfficers(),
     listPostViolationPursuits(),
   ]);
-  const pursuitByOrder = new Map(pursuits.map((pursuit) => [pursuit.orderId, pursuit]));
-  const anchored = buildTracks(orders, now).map((track) => {
-    const shown = {
-      ...track,
-      zone: zoneOnBoard(track.zone, track.signal),
-    };
-    const pursuit = pursuitByOrder.get(track.orderId);
-    if (!pursuit) return shown;
-    return {
-      ...shown,
-      supportPursuit: true,
-      inmate: {
-        ...shown.inmate,
-        location: pursuit.anchor,
-      },
-    };
-  });
-  const routed = await attachActiveRoutes(anchored, now);
-  const track = showSelectedInmate(routed.tracks, pursuits)[0] ?? null;
+  const shown = buildTracks(orders, now).map((track) => ({
+    ...track,
+    zone: zoneOnBoard(track.zone, track.signal),
+  }));
+  const placed = await applyOperationalInmates(
+    orders,
+    flagPostViolationPursuits(shown, pursuits),
+    now,
+  );
+  const routed = await attachActiveRoutes(placed, now);
+  const track = routed.tracks[0] ?? null;
   if (!track) return null;
   const postViolationOrderIds = new Set(
     pursuits

@@ -9,6 +9,11 @@ import {
   officerFixIsCurrent,
 } from "@/services/field-officer-location";
 import {
+  selectCurrentInmateFix,
+  victimInmateCandidate,
+  type InmateSourceFix,
+} from "@/services/inmate-fix";
+import {
   assessDeviceSignal,
   monitoringIntervals,
   type DeviceSignal,
@@ -88,6 +93,7 @@ function victimSignal(input: {
 }
 
 const orderSelect = {
+  id: true,
   publicId: true,
   judicialRef: true,
   isSimulation: true,
@@ -100,6 +106,7 @@ const orderSelect = {
   simVictimLongitude: true,
   lastInmateLatitude: true,
   lastInmateLongitude: true,
+  lastInmateAt: true,
   victim: { select: { fullName: true } },
   inmate: {
     select: {
@@ -172,7 +179,12 @@ function placed(
   };
 }
 
-function classifyOrder(order: ListedOrder, officer: LoadedOfficer, now: Date) {
+function classifyOrder(
+  order: ListedOrder,
+  officer: LoadedOfficer,
+  now: Date,
+  officerInmate: InmateSourceFix | null,
+) {
   const device = order.devices[0] ?? null;
   const signal = victimSignal({
     now,
@@ -194,7 +206,7 @@ function classifyOrder(order: ListedOrder, officer: LoadedOfficer, now: Date) {
       : storedVictim;
   const victimValid = signal === "ok" && victimPoint != null;
   const simulatedInmate = order.inmate.simulatedLocation;
-  const aggressorPoint =
+  const storedInmate =
     order.lastInmateLatitude != null && order.lastInmateLongitude != null
       ? {
           latitude: order.lastInmateLatitude,
@@ -206,7 +218,24 @@ function classifyOrder(order: ListedOrder, officer: LoadedOfficer, now: Date) {
             longitude: simulatedInmate.longitude,
           }
         : null;
-  const aggressorValid = order.lookupStatus === "OK" && aggressorPoint != null;
+  const selected = selectCurrentInmateFix({
+    now,
+    victim: victimInmateCandidate({
+      lookupStatus: order.lookupStatus,
+      latitude: order.lastInmateLatitude,
+      longitude: order.lastInmateLongitude,
+      recordedAt: order.lastInmateAt,
+    }),
+    officer: officerInmate,
+  });
+  const aggressorPoint = selected
+    ? { latitude: selected.latitude, longitude: selected.longitude }
+    : storedInmate;
+  const aggressorValid =
+    selected != null ||
+    (storedInmate != null &&
+      order.lastInmateLatitude == null &&
+      order.lookupStatus === "OK");
   const victim = placed(officer, victimPoint, victimValid);
   const aggressor = placed(officer, aggressorPoint, aggressorValid);
   const side = occurrenceSide({
@@ -292,6 +321,51 @@ async function loadOfficer(deviceToken: string, db: OccurrenceDb) {
   };
 }
 
+async function officerInmateFixes(
+  db: OccurrenceDb,
+  orders: Array<{ id: string; publicId: string }>,
+) {
+  const fixes = new Map<string, InmateSourceFix>();
+  if (orders.length === 0) return fixes;
+  const routes = await db.fieldOfficer.findMany({
+    where: {
+      removedAt: null,
+      routeStartedAt: { not: null },
+      routeTarget: "inmate",
+      routeOccurrencePublicId: { in: orders.map((item) => item.publicId) },
+    },
+    select: { routeOccurrencePublicId: true },
+  });
+  const active = new Set(
+    routes.flatMap((route) =>
+      route.routeOccurrencePublicId ? [route.routeOccurrencePublicId] : [],
+    ),
+  );
+  const orderIds = orders.flatMap((item) =>
+    active.has(item.publicId) ? [item.id] : [],
+  );
+  if (orderIds.length === 0) return fixes;
+  const points = await db.pursuitInmatePoint.findMany({
+    where: { protectionOrderId: { in: orderIds } },
+    orderBy: { recordedAt: "desc" },
+    distinct: ["protectionOrderId"],
+    select: {
+      protectionOrderId: true,
+      latitude: true,
+      longitude: true,
+      recordedAt: true,
+    },
+  });
+  for (const point of points) {
+    fixes.set(point.protectionOrderId, {
+      latitude: point.latitude,
+      longitude: point.longitude,
+      recordedAt: point.recordedAt,
+    });
+  }
+  return fixes;
+}
+
 async function clock(db: OccurrenceDb) {
   const rows = await db.$queryRaw<Array<{ epochMs: number }>>`
     SELECT (EXTRACT(EPOCH FROM now()) * 1000)::float8 AS "epochMs"
@@ -337,8 +411,14 @@ export async function listFieldOccurrences(
     select: orderSelect,
   });
 
+  const officerFixes = await officerInmateFixes(db, orders);
   const occurrences = orders.flatMap((order) => {
-    const classified = classifyOrder(order, officer, now);
+    const classified = classifyOrder(
+      order,
+      officer,
+      now,
+      officerFixes.get(order.id) ?? null,
+    );
     if (!classified.included || !classified.includedBy) return [];
     return {
       publicId: classified.publicId,
@@ -372,7 +452,13 @@ export async function readFieldOccurrenceMap(
   if (!order || (!violationOpen && !pursuit)) {
     throw new NotFoundError("Ocorrência não encontrada");
   }
-  const classified = classifyOrder(order, officer, now);
+  const officerFixes = await officerInmateFixes(db, [order]);
+  const classified = classifyOrder(
+    order,
+    officer,
+    now,
+    officerFixes.get(order.id) ?? null,
+  );
   return {
     officer: officerPayload(officer),
     occurrence: {

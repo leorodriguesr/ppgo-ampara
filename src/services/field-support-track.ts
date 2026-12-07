@@ -12,6 +12,11 @@ import { prisma } from "@/lib/prisma";
 import { pointInsideOfficerRadius } from "@/services/field-occurrences";
 import { writeAuditLog } from "@/services/write-audit-log";
 import { OFFICER_CURRENT_WINDOW_MS } from "@/services/field-officer-location";
+import {
+  shouldLookupInmateFromOfficer,
+  victimInmateCandidate,
+  type InmateSourceFix,
+} from "@/services/inmate-fix";
 
 type SupportDb = PrismaClient | Prisma.TransactionClient;
 
@@ -497,12 +502,41 @@ export function officerTrackPhase(input: { routeHere: boolean; nearby: boolean }
   return null;
 }
 
-export function shouldLookupInmateFromOfficer(input: {
-  routeMatchesOrder: boolean;
-  targetsInmate: boolean;
-  violationOpen: boolean;
-}) {
-  return input.routeMatchesOrder && input.targetsInmate && !input.violationOpen;
+export { shouldLookupInmateFromOfficer } from "@/services/inmate-fix";
+
+async function supportClock(db: PrismaClient) {
+  const rows = await db.$queryRaw<Array<{ epochMs: number }>>`
+    SELECT (EXTRACT(EPOCH FROM now()) * 1000)::float8 AS "epochMs"
+  `;
+  const epochMs = Number(rows[0]?.epochMs);
+  if (!Number.isFinite(epochMs)) {
+    throw new Error("O banco não devolveu um horário válido");
+  }
+  return new Date(epochMs);
+}
+
+async function latestPursuitFixes(db: PrismaClient, orderIds: string[]) {
+  const fixes = new Map<string, InmateSourceFix>();
+  if (orderIds.length === 0) return fixes;
+  const points = await db.pursuitInmatePoint.findMany({
+    where: { protectionOrderId: { in: orderIds } },
+    orderBy: { recordedAt: "desc" },
+    distinct: ["protectionOrderId"],
+    select: {
+      protectionOrderId: true,
+      latitude: true,
+      longitude: true,
+      recordedAt: true,
+    },
+  });
+  for (const point of points) {
+    fixes.set(point.protectionOrderId, {
+      latitude: point.latitude,
+      longitude: point.longitude,
+      recordedAt: point.recordedAt,
+    });
+  }
+  return fixes;
 }
 
 export async function recordFieldSupport(
@@ -552,6 +586,11 @@ export async function recordFieldSupport(
     },
     select: orderSelect,
   });
+  const now = await supportClock(db);
+  const inmateRouteIds = orders.flatMap((order) =>
+    routePublicId === order.publicId && officer.routeTarget === "inmate" ? [order.id] : [],
+  );
+  const pursuitFixes = await latestPursuitFixes(db, inmateRouteIds);
 
   for (const order of orders) {
     const routeHere = routePublicId === order.publicId;
@@ -577,11 +616,21 @@ export async function recordFieldSupport(
       phase,
       routeStartedAt: routeHere ? officer.routeStartedAt : null,
     });
+    const targetsInmate = officer.routeTarget === "inmate";
+    const officerFix =
+      routeHere && targetsInmate ? (pursuitFixes.get(order.id) ?? null) : null;
     if (
       shouldLookupInmateFromOfficer({
         routeMatchesOrder: routeHere,
-        targetsInmate: officer.routeTarget === "inmate",
-        violationOpen: violationBlocksClosure(order.geofenceState),
+        targetsInmate,
+        now,
+        victim: victimInmateCandidate({
+          lookupStatus: order.lookupStatus,
+          latitude: order.lastInmateLatitude,
+          longitude: order.lastInmateLongitude,
+          recordedAt: order.lastInmateAt,
+        }),
+        officer: officerFix,
       })
     ) {
       const inmate = await lookupInmateFromOfficer(order, {
