@@ -8,7 +8,7 @@ import {
 } from "pdf-lib";
 
 import { haversineDistanceMeters } from "@/lib/geo";
-import { supportInmateDrawing, supportStoredLabel } from "@/lib/support-clock";
+import { positionAlongTrail, supportStoredLabel, type ReportRouteSpan } from "@/lib/support-clock";
 import { paintVehicleMark, REPORT_VEHICLE_MARK } from "@/components/operations/vehicle-mark";
 
 type Zone = "WATCH" | "VIOLATION" | "OUTSIDE";
@@ -19,6 +19,7 @@ type NarrativeItem = {
   kind: "point" | "still";
   zone: Zone | null;
   text: string;
+  recordedAt?: string;
   victim: LatLng | null;
   inmate: LatLng | null;
 };
@@ -35,8 +36,9 @@ export type TrackingReportInput = {
   };
   narrative: NarrativeItem[];
   support?: {
-    officers: Array<{ name: string; points: Array<LatLng & { recordedAt?: string }> }>;
+    officers: Array<{ id?: string; name: string; points: Array<LatLng & { recordedAt?: string }> }>;
     inmate: Array<LatLng & { recordedAt?: string }>;
+    routes?: ReportRouteSpan[];
   };
 };
 
@@ -49,6 +51,7 @@ type ReportStop = {
   victim: LatLng;
   pinInmate: boolean;
   pinVictim: boolean;
+  recordedAt?: string;
 };
 
 const MOVED_METERS = 15;
@@ -126,6 +129,7 @@ export function reportStops(narrative: NarrativeItem[]): ReportStop[] {
       victim: item.victim,
       pinInmate: inmateMoved || !victimMoved,
       pinVictim: victimMoved && apart,
+      recordedAt: item.recordedAt,
     });
   }
 
@@ -273,10 +277,7 @@ async function renderMap(
 ) {
   const width = 1030;
   const height = 620;
-  const extra = [
-    ...(support?.inmate ?? []),
-    ...(support?.officers.flatMap((officer) => officer.points) ?? []),
-  ];
+  const extra = support?.officers.flatMap((officer) => officer.points) ?? [];
   const bounds = expandBounds(stops, extra);
   let zoom = 17;
   for (; zoom >= 13; zoom -= 1) {
@@ -376,24 +377,24 @@ async function renderMap(
     paintVehicleMark(context, at.x, at.y);
     paintSupportLabel(at.x, at.y + REPORT_VEHICLE_MARK.height / 2 + 4, "Viatura", last.recordedAt);
   }
-  const inmatePoints = support?.inmate ?? [];
-  const inmateDraw = supportInmateDrawing(inmatePoints.length);
-  if (inmateDraw.line) {
-    strokePath(inmatePoints, "#6D4C41", [10, 8]);
-  }
-  const inmate = inmatePoints[inmatePoints.length - 1];
-  if (inmateDraw.marker && inmate) {
-    const at = pixel(inmate);
-    context.save();
-    context.fillStyle = "#6D4C41";
-    context.beginPath();
-    context.arc(at.x, at.y, 7, 0, Math.PI * 2);
-    context.fill();
-    context.lineWidth = 2;
-    context.strokeStyle = "#FFFFFF";
-    context.stroke();
-    context.restore();
-    paintSupportLabel(at.x, at.y + 12, "Preso no acompanhamento", inmate.recordedAt);
+  for (const route of support?.routes ?? []) {
+    const officer = support?.officers.find((item) => item.id === route.officerId);
+    if (!officer) continue;
+    const started = Date.parse(route.startedAt);
+    const ended = route.endedAt == null ? null : Date.parse(route.endedAt);
+    let stop: ReportStop | null = null;
+    for (const candidate of stops) {
+      if (!candidate.recordedAt) continue;
+      const at = Date.parse(candidate.recordedAt);
+      if (!Number.isFinite(at) || !Number.isFinite(started) || at < started) continue;
+      if (ended != null && at > ended) continue;
+      if (!stop || Date.parse(stop.recordedAt ?? "") <= at) stop = candidate;
+    }
+    if (!stop?.recordedAt) continue;
+    const pose = positionAlongTrail(officer.points, Date.parse(stop.recordedAt));
+    if (!pose) continue;
+    const dest = route.target === "victim" ? stop.victim : stop.inmate;
+    strokePath([pose, dest], "#C62828", [6, 8]);
   }
   context.globalAlpha = 1;
 

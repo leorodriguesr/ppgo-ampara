@@ -3,7 +3,10 @@ import type { Prisma, PrismaClient } from "@/generated/prisma/client";
 import { databaseNow } from "@/lib/database-clock";
 import { haversineDistanceMeters } from "@/lib/geo";
 import { prisma } from "@/lib/prisma";
-import { officerFixIsCurrent } from "@/services/field-officer-location";
+import {
+  OFFICER_USABLE_ACCURACY_METERS,
+  officerFixIsCurrent,
+} from "@/services/field-officer-location";
 import {
   selectCurrentInmateFix,
   victimInmateCandidate,
@@ -274,6 +277,7 @@ export async function listOperationsOfficers(
         id: true,
         fullName: true,
         radiusMeters: true,
+        statewide: true,
         latitude: true,
         longitude: true,
         accuracyMeters: true,
@@ -291,12 +295,15 @@ export async function listOperationsOfficers(
       id: row.id,
       name: row.fullName,
       radiusMeters: row.radiusMeters,
+      statewide: row.statewide,
       current: officerFixIsCurrent({
         now,
         lastContactAt: row.lastContactAt,
         recordedAt: row.recordedAt,
         accuracyMeters: row.accuracyMeters,
-        radiusMeters: row.radiusMeters,
+        radiusMeters: row.statewide
+          ? Math.max(row.radiusMeters, OFFICER_USABLE_ACCURACY_METERS)
+          : row.radiusMeters,
         gpsOffAt: row.gpsOffAt,
       }),
       latitude: row.latitude,

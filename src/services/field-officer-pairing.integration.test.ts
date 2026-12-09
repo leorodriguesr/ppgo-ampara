@@ -220,6 +220,7 @@ describe("pareamento do policial no Postgres de teste", () => {
     assert.deepEqual(await readFieldOfficerSession(redeemed.deviceToken, db), {
       fullName: "Carlos Lima",
       radiusMeters: 500,
+      statewide: false,
     });
     assert.equal(
       (

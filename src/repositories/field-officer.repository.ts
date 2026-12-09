@@ -20,6 +20,7 @@ const listSelect = {
   phone: true,
   corps: true,
   radiusMeters: true,
+  statewide: true,
   removedAt: true,
   recordedAt: true,
   lastContactAt: true,
@@ -43,6 +44,7 @@ export async function createFieldOfficer(
     phone?: string;
     corps: CreateFieldOfficerInput["corps"];
     radiusMeters: number;
+    statewide: boolean;
     createdById: string;
   },
 ) {
@@ -60,6 +62,7 @@ export async function updateActiveFieldOfficer(
     phone?: string | null;
     corps?: CreateFieldOfficerInput["corps"];
     radiusMeters?: number;
+    statewide?: boolean;
   },
 ) {
   const updated = await db.fieldOfficer.updateMany({

@@ -538,7 +538,7 @@ export async function getTrackingReport(params: {
       order: null,
       points: [],
       narrative: [],
-      support: { officers: [], inmate: [] },
+      support: { officers: [], inmate: [], routes: [] },
     };
   }
 

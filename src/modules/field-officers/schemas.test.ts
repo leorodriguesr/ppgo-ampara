@@ -24,6 +24,16 @@ describe("cadastro do policial em campo", () => {
     );
   });
 
+  it("aceita todo o estado sem raio", () => {
+    const parsed = createFieldOfficerSchema.parse({
+      fullName: "Ana Souza",
+      corps: "PENAL",
+      statewide: true,
+    });
+    assert.equal(parsed.statewide, true);
+    assert.equal(parsed.radiusMeters, 1000);
+  });
+
   it("recusa raio fora da faixa da medida protetiva", () => {
     assert.equal(
       createFieldOfficerSchema.safeParse({

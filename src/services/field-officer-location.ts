@@ -164,6 +164,7 @@ export async function recordFieldOfficerLocation(
       recordedAt: true,
       accuracyMeters: true,
       radiusMeters: true,
+      statewide: true,
       gpsOffAt: true,
       latitude: true,
       longitude: true,
@@ -177,7 +178,12 @@ export async function recordFieldOfficerLocation(
       lastContactAt: stored?.lastContactAt ?? null,
       recordedAt: stored?.recordedAt ?? null,
       accuracyMeters: stored?.accuracyMeters ?? null,
-      radiusMeters: stored?.radiusMeters ?? found.fieldOfficer.radiusMeters,
+      radiusMeters: stored?.statewide
+        ? Math.max(
+            stored.radiusMeters ?? found.fieldOfficer.radiusMeters,
+            OFFICER_USABLE_ACCURACY_METERS,
+          )
+        : (stored?.radiusMeters ?? found.fieldOfficer.radiusMeters),
       gpsOffAt: stored?.gpsOffAt ?? null,
     }),
     receivedAt: now.toISOString(),

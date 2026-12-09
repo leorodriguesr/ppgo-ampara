@@ -14,6 +14,7 @@ export type FieldOfficerFormValues = {
   phone?: string | null;
   corps?: string | null;
   radiusMeters: number;
+  statewide?: boolean;
 };
 
 type FieldOfficerFormProps = {
@@ -23,6 +24,25 @@ type FieldOfficerFormProps = {
   onSuccess?: () => void;
   onCancel?: () => void;
 };
+
+function metersToKmInput(meters: number) {
+  return new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 2 }).format(meters / 1000);
+}
+
+function sanitizeKm(value: string) {
+  const cleaned = value.replace(/[^\d,.]/g, "").replace(/\./g, ",");
+  const [whole, ...rest] = cleaned.split(",");
+  if (rest.length === 0) return whole;
+  return `${whole},${rest.join("").slice(0, 2)}`;
+}
+
+function kmToMeters(value: string) {
+  const normalized = value.trim().replace(",", ".");
+  if (!/^\d+(\.\d{1,2})?$/.test(normalized)) return null;
+  const meters = Math.round(Number(normalized) * 1000);
+  if (meters < 50 || meters > 50000) return null;
+  return meters;
+}
 
 function digitsOnly(value: string) {
   return value.replace(/\D/g, "");
@@ -52,14 +72,14 @@ export function FieldOfficerForm({
   const [fullName, setFullName] = useState(initialValues?.fullName ?? "");
   const [corps, setCorps] = useState(initialValues?.corps ?? "");
   const [phone, setPhone] = useState(formatPhone(initialValues?.phone ?? ""));
-  const [radius, setRadius] = useState(
-    initialValues?.radiusMeters != null ? String(initialValues.radiusMeters) : "",
+  const [radiusKm, setRadiusKm] = useState(
+    initialValues?.radiusMeters != null ? metersToKmInput(initialValues.radiusMeters) : "",
   );
+  const [statewide, setStatewide] = useState(initialValues?.statewide === true);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const radiusNumber = Number(radius);
-  const radiusReady =
-    Number.isInteger(radiusNumber) && radiusNumber >= 50 && radiusNumber <= 50000;
+  const radiusMeters = kmToMeters(radiusKm);
+  const radiusReady = radiusMeters != null;
 
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
@@ -70,7 +90,8 @@ export function FieldOfficerForm({
       fullName: fullName.trim(),
       phone: phone.trim(),
       corps,
-      radiusMeters: radiusNumber,
+      statewide,
+      ...(radiusMeters != null ? { radiusMeters } : {}),
     };
 
     try {
@@ -165,20 +186,40 @@ export function FieldOfficerForm({
         </div>
         <div className="space-y-1.5">
           <Label htmlFor="officer-radius" className="text-[#1B2A41]">
-            Raio de atuação (m)
-            <span className="ml-0.5 text-[#C62828]">*</span>
+            Raio de atuação (km)
+            {statewide ? null : <span className="ml-0.5 text-[#C62828]">*</span>}
           </Label>
           <Input
             id="officer-radius"
-            value={radius}
-            onChange={(event) => setRadius(event.target.value.replace(/\D/g, ""))}
-            inputMode="numeric"
-            required
-            placeholder="5000"
+            value={radiusKm}
+            onChange={(event) => setRadiusKm(sanitizeKm(event.target.value))}
+            inputMode="decimal"
+            required={!statewide}
+            disabled={statewide || saving}
+            placeholder="5"
             className={fieldClass}
           />
-          <p className="text-xs text-[#6B7280]">Entre 50 e 50.000 metros.</p>
+          <p className="text-xs text-[#6B7280]">Entre 0,05 e 50 km.</p>
         </div>
+        <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-[#E5E7EB] bg-[#F8F9FB] px-3 py-3">
+          <input
+            id="officer-statewide"
+            type="checkbox"
+            checked={statewide}
+            onChange={(event) => setStatewide(event.target.checked)}
+            disabled={saving}
+            className="mt-0.5 size-4 accent-[#1B2A41]"
+          />
+          <span className="space-y-0.5">
+            <span className="block text-sm font-medium text-[#1B2A41]">
+              Todo o estado de Goiás
+            </span>
+            <span className="block text-xs leading-5 text-[#6B7280]">
+              O policial cobre qualquer ponto dentro de Goiás. O raio em
+              quilômetros fica sem efeito.
+            </span>
+          </span>
+        </label>
       </div>
 
       {error ? (
@@ -199,7 +240,9 @@ export function FieldOfficerForm({
         </Button>
         <Button
           type="submit"
-          disabled={saving || fullName.trim().length < 3 || !corps || !radiusReady}
+          disabled={
+            saving || fullName.trim().length < 3 || !corps || (!statewide && !radiusReady)
+          }
           className="ampara-create cursor-pointer"
         >
           {saving ? <Loader2 className="animate-spin" /> : null}

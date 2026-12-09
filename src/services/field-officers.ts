@@ -59,6 +59,7 @@ function toPublicOfficer(officer: OfficerRow, now: Date) {
     phone: officer.phone,
     corps: officer.corps,
     radiusMeters: officer.radiusMeters,
+    statewide: officer.statewide,
     createdAt: officer.createdAt,
     deviceLink,
   };
@@ -76,6 +77,7 @@ export async function createFieldOfficerService(
       phone: input.phone,
       corps: input.corps,
       radiusMeters: input.radiusMeters,
+      statewide: input.statewide,
       createdById: actorUserId,
     });
 
@@ -92,6 +94,7 @@ export async function createFieldOfficerService(
           publicId: officer.publicId,
           fullName: officer.fullName,
           corps: officer.corps,
+          statewide: officer.statewide,
           radiusMeters: officer.radiusMeters,
         },
       },
@@ -114,6 +117,7 @@ export async function updateFieldOfficerService(
       fullName: input.fullName,
       phone: input.phone === undefined ? undefined : input.phone,
       corps: input.corps,
+      statewide: input.statewide,
       radiusMeters: input.radiusMeters,
     });
     if (!officer) {

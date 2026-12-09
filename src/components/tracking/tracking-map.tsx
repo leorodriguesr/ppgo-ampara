@@ -4,7 +4,14 @@ import { useEffect, useRef, useState } from "react";
 import type { LayerGroup, Map as LeafletMap, Marker, Polyline } from "leaflet";
 import "leaflet/dist/leaflet.css";
 
-import { positionAlongTrail, supportInmateDrawing, supportStoredLabel, trailUntil } from "@/lib/support-clock";
+import {
+  playbackTrailAt,
+  reportRouteTarget,
+  shiftEndedBefore,
+  visibleOfficerPose,
+  supportStoredLabel,
+  type ReportRouteSpan,
+} from "@/lib/support-clock";
 import { vehicleMarkHtml, VEHICLE_MARK } from "@/components/operations/vehicle-mark";
 
 type TrackPoint = {
@@ -28,6 +35,7 @@ type LatLng = { latitude: number; longitude: number; recordedAt?: string };
 export type ReportSupport = {
   officers: Array<{ id: string; name: string; points: LatLng[] }>;
   inmate: LatLng[];
+  routes?: ReportRouteSpan[];
 };
 
 
@@ -72,11 +80,90 @@ function selectedMoment(points: TrackPoint[], selectedId: string | null) {
   return Number.isFinite(at) ? at : null;
 }
 
+function momentOf(point: TrackPoint) {
+  const at = Date.parse(point.recordedAt ?? "");
+  return Number.isFinite(at) ? at : null;
+}
+
 function momentAt(from: TrackPoint, to: TrackPoint, t: number) {
-  const start = Date.parse(from.recordedAt ?? "");
-  const end = Date.parse(to.recordedAt ?? "");
-  if (!Number.isFinite(start) || !Number.isFinite(end)) return null;
+  const start = momentOf(from);
+  const end = momentOf(to);
+  if (start == null || end == null) return null;
   return start + (end - start) * t;
+}
+
+function officerPlayback(
+  officerPoints: LatLng[],
+  track: TrackPoint[],
+  index: number,
+  t: number,
+  routeOpen: boolean,
+) {
+  const from = track[index];
+  const to = track[index + 1] ?? from;
+  if (!from) return { pose: null, trail: [] as LatLng[] };
+  const fromAt = momentOf(from);
+  const toAt = to ? momentOf(to) : fromAt;
+  const at = to ? momentAt(from, to, t) : fromAt;
+  const pose = visibleOfficerPose(officerPoints, track, at, routeOpen);
+  if (!pose) {
+    return { pose: null, trail: shiftEndedBefore(officerPoints, fromAt) ? officerPoints : [] };
+  }
+  const trail = playbackTrailAt(officerPoints, fromAt, toAt, t);
+  const path = trail.length > 0 ? trail : [pose];
+  if (path.at(-1) !== pose) path.push(pose);
+  return { pose, trail: path };
+}
+
+function syncRouteLinks(
+  L: typeof import("leaflet"),
+  group: LayerGroup,
+  lines: Map<string, Polyline>,
+  support: ReportSupport | null,
+  at: number | null,
+  poses: Map<string, LatLng | null>,
+  target: {
+    victim: { latitude: number; longitude: number };
+    inmate: { latitude: number; longitude: number };
+  } | null,
+) {
+  const seen = new Set<string>();
+  if (at != null && target) {
+    for (const officer of support?.officers ?? []) {
+      const kind = reportRouteTarget(support?.routes ?? [], officer.id, at);
+      const pose = poses.get(officer.id);
+      if (!kind || !pose) continue;
+      const dest = kind === "victim" ? target.victim : target.inmate;
+      const latlngs: [number, number][] = [
+        [pose.latitude, pose.longitude],
+        [dest.latitude, dest.longitude],
+      ];
+      const label = kind === "victim" ? "Rota até a vítima" : "Rota até o agressor";
+      seen.add(officer.id);
+      const existing = lines.get(officer.id);
+      if (existing) {
+        existing.setLatLngs(latlngs);
+        existing.setTooltipContent(label);
+      } else {
+        lines.set(
+          officer.id,
+          L.polyline(latlngs, {
+            color: "#C62828",
+            weight: 3,
+            opacity: 0.9,
+            dashArray: "6 8",
+          })
+            .bindTooltip(label, { sticky: true })
+            .addTo(group),
+        );
+      }
+    }
+  }
+  for (const [id, line] of lines) {
+    if (seen.has(id)) continue;
+    line.remove();
+    lines.delete(id);
+  }
 }
 
 function placeOfficers(
@@ -85,11 +172,15 @@ function placeOfficers(
   markers: Map<string, Marker>,
   trails: Map<string, Polyline> | null,
   support: ReportSupport | null,
-  at: number | null,
+  placement: (officer: ReportSupport["officers"][number]) => {
+    pose: LatLng | null;
+    trail: LatLng[] | null;
+  },
 ) {
   const seen = new Set<string>();
   for (const officer of support?.officers ?? []) {
-    const pose = positionAlongTrail(officer.points, at);
+    const placed = placement(officer);
+    const pose = placed.pose;
     const held = markers.get(officer.id);
     if (!pose) {
       held?.remove();
@@ -114,7 +205,7 @@ function placeOfficers(
       }
     }
     if (!trails) continue;
-    const path = trailUntil(officer.points, at).map(
+    const path = (placed.trail ?? []).map(
       (point) => [point.latitude, point.longitude] as [number, number],
     );
     const line = trails.get(officer.id);
@@ -160,6 +251,7 @@ export function TrackingMap({
   const officersRef = useRef<LayerGroup | null>(null);
   const officerMarkersRef = useRef<Map<string, Marker>>(new Map());
   const officerTrailsRef = useRef<Map<string, Polyline>>(new Map());
+  const routeLinesRef = useRef<Map<string, Polyline>>(new Map());
   const supportDataRef = useRef(support);
   const fittedKeyRef = useRef("");
   const [mapReady, setMapReady] = useState(false);
@@ -180,6 +272,7 @@ export function TrackingMap({
 
     const officerMarkers = officerMarkersRef.current;
     const officerTrails = officerTrailsRef.current;
+    const routeLines = routeLinesRef.current;
 
     void (async () => {
       const L = (await import("leaflet")).default;
@@ -212,6 +305,8 @@ export function TrackingMap({
       officerMarkers.clear();
       for (const line of officerTrails.values()) line.remove();
       officerTrails.clear();
+      for (const line of routeLines.values()) line.remove();
+      routeLines.clear();
     };
   }, []);
 
@@ -291,9 +386,6 @@ export function TrackingMap({
         for (const point of officer.points) {
           bounds.push([point.latitude, point.longitude]);
         }
-      }
-      for (const point of support?.inmate ?? []) {
-        bounds.push([point.latitude, point.longitude]);
       }
 
       const fitKey = `${points.map((point) => point.id).join(",")}|${support ? "apoio" : ""}`;
@@ -394,13 +486,28 @@ export function TrackingMap({
         const from = points[step];
         const to = points[step + 1] ?? from;
         if (!from) return;
-        placeOfficers(
+        const poses = new Map<string, LatLng | null>();
+        const crew = supportDataRef.current;
+        const at = to ? momentAt(from, to, t) : momentOf(from);
+        placeOfficers(L, officers, officerMarkersRef.current, officerTrailsRef.current, crew, (officer) => {
+          const routeOpen = reportRouteTarget(crew?.routes ?? [], officer.id, at) != null;
+          const placed = officerPlayback(officer.points, points, step, t, routeOpen);
+          poses.set(officer.id, placed.pose);
+          return placed;
+        });
+        const victim = to ? mix(from.victim, to.victim, t) : mix(from.victim, from.victim, 0);
+        const inmate = to ? mix(from.inmate, to.inmate, t) : mix(from.inmate, from.inmate, 0);
+        syncRouteLinks(
           L,
           officers,
-          officerMarkersRef.current,
-          officerTrailsRef.current,
-          supportDataRef.current,
-          momentAt(from, to, t),
+          routeLinesRef.current,
+          crew,
+          at,
+          poses,
+          {
+            victim: { latitude: victim[0], longitude: victim[1] },
+            inmate: { latitude: inmate[0], longitude: inmate[1] },
+          },
         );
       };
       paintCrew(index);
@@ -481,30 +588,6 @@ export function TrackingMap({
           ).addTo(group);
         }
       }
-      const inmateDraw = supportInmateDrawing(support.inmate.length);
-      if (inmateDraw.line) {
-        L.polyline(
-          support.inmate.map((point) => [point.latitude, point.longitude] as [number, number]),
-          { color: "#6D4C41", weight: 4, opacity: 0.9, dashArray: "8 8" },
-        ).addTo(group);
-      }
-      const inmate = support.inmate[support.inmate.length - 1];
-      if (inmateDraw.marker && inmate) {
-        L.marker([inmate.latitude, inmate.longitude], {
-          icon: L.divIcon({
-            className: "",
-            iconSize: [16, 16],
-            iconAnchor: [8, 8],
-            html: dot("#6D4C41"),
-          }),
-          zIndexOffset: 580,
-        })
-          .bindTooltip(supportStoredLabel("Preso no acompanhamento", inmate.recordedAt), {
-            direction: "top",
-            offset: [0, -8],
-          })
-          .addTo(group);
-      }
     });
     return () => {
       cancelled = true;
@@ -520,13 +603,31 @@ export function TrackingMap({
       if (cancelled || playingRef.current) return;
       for (const line of officerTrailsRef.current.values()) line.remove();
       officerTrailsRef.current.clear();
+      const at = selectedMoment(points, selectedId);
+      const selected =
+        points.find((point) => point.id === selectedId) ?? points[points.length - 1] ?? null;
+      const poses = new Map<string, LatLng | null>();
       placeOfficers(
         L,
         group,
         officerMarkersRef.current,
         null,
         support,
-        selectedMoment(points, selectedId),
+        (officer) => {
+          const routeOpen = reportRouteTarget(support?.routes ?? [], officer.id, at) != null;
+          const pose = visibleOfficerPose(officer.points, points, at, routeOpen);
+          poses.set(officer.id, pose);
+          return { pose, trail: null };
+        },
+      );
+      syncRouteLinks(
+        L,
+        group,
+        routeLinesRef.current,
+        support,
+        at,
+        poses,
+        selected ? { victim: selected.victim, inmate: selected.inmate } : null,
       );
     });
     return () => {

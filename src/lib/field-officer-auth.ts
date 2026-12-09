@@ -9,6 +9,7 @@ type FieldOfficerDb = PrismaClient | Prisma.TransactionClient;
 export type FieldOfficerSession = {
   fullName: string;
   radiusMeters: number;
+  statewide: boolean;
 };
 
 function bearerToken(request: Request) {
@@ -36,6 +37,7 @@ export async function findFieldOfficerDevice(
           id: true,
           fullName: true,
           radiusMeters: true,
+          statewide: true,
           removedAt: true,
         },
       },
@@ -62,6 +64,7 @@ export async function readFieldOfficerSession(
   return {
     fullName: device.fieldOfficer.fullName,
     radiusMeters: device.fieldOfficer.radiusMeters,
+    statewide: device.fieldOfficer.statewide,
   };
 }
 

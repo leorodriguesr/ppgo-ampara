@@ -444,6 +444,7 @@ model FieldOfficer {
   phone             String?
   corps             FieldOfficerCorps?
   radiusMeters      Int
+  statewide         Boolean   @default(false)
   removedAt         DateTime?
   latitude          Float?
   longitude         Float?

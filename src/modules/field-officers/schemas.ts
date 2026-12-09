@@ -26,12 +26,32 @@ const radiusMeters = z.coerce
   .min(50, "Raio mínimo: 50 m")
   .max(50000, "Raio máximo: 50.000 m");
 
-export const createFieldOfficerSchema = z.object({
-  fullName,
-  phone,
-  corps,
-  radiusMeters,
-});
+const statewide = z.boolean().optional().default(false);
+
+export const createFieldOfficerSchema = z
+  .object({
+    fullName,
+    phone,
+    corps,
+    statewide,
+    radiusMeters: radiusMeters.optional(),
+  })
+  .superRefine((data, ctx) => {
+    if (!data.statewide && data.radiusMeters == null) {
+      ctx.addIssue({
+        code: "custom",
+        message: "Informe o raio em quilômetros",
+        path: ["radiusMeters"],
+      });
+    }
+  })
+  .transform((data) => ({
+    fullName: data.fullName,
+    phone: data.phone,
+    corps: data.corps,
+    statewide: data.statewide,
+    radiusMeters: data.radiusMeters ?? 1000,
+  }));
 
 export const updateFieldOfficerSchema = z
   .object({
@@ -45,6 +65,7 @@ export const updateFieldOfficerSchema = z
         if (value === null || value === "") return null;
         return value;
       }),
+    statewide: z.boolean().optional(),
     radiusMeters: radiusMeters.optional(),
   })
   .refine((data) => Object.keys(data).length > 0, {

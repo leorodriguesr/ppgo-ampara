@@ -2,6 +2,7 @@ export type OperationsOfficer = {
   id: string;
   name: string;
   radiusMeters: number;
+  statewide: boolean;
   current: boolean;
   latitude: number;
   longitude: number;

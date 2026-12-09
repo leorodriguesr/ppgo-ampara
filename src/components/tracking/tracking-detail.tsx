@@ -98,9 +98,7 @@ export function TrackingDetail({ orderId }: { orderId: string }) {
   const points = data?.points ?? [];
   const support = data?.support;
   const supportAvailable = Boolean(
-    support &&
-    (support.officers.some((officer) => officer.points.length > 0) ||
-      support.inmate.length > 0),
+    support?.officers.some((officer) => officer.points.length > 0),
   );
 
   useEffect(() => {

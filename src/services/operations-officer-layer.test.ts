@@ -52,6 +52,7 @@ const currentOfficer: OperationsOfficer = {
   id: "officer-1",
   name: "Paulo Lima",
   radiusMeters: 800,
+  statewide: false,
   current: true,
   latitude: -16.7,
   longitude: -49.3,

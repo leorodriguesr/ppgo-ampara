@@ -36,6 +36,7 @@ type FieldOfficerRow = {
   phone: string | null;
   corps: string | null;
   radiusMeters: number;
+  statewide: boolean;
   createdAt: string;
   deviceLink: DeviceLink;
 };
@@ -220,7 +221,9 @@ export function FieldOfficersList() {
                       {officer.phone || "—"}
                     </td>
                     <td className="py-3 pr-4 font-normal text-[#1B2A41]">
-                      {officer.radiusMeters} m
+                      {officer.statewide
+                        ? "Todo o estado"
+                        : `${new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 2 }).format(officer.radiusMeters / 1000)} km`}
                     </td>
                     <td className="py-3 pr-4">
                       <DeviceLinkBadge
@@ -314,7 +317,7 @@ export function FieldOfficersList() {
           <DialogHeader>
             <DialogTitle tone="teal">Novo policial</DialogTitle>
             <DialogDescription>
-              Corporação, identificação, telefone e o raio de atuação em metros.
+              Corporação, identificação, telefone e o raio de atuação em quilômetros.
             </DialogDescription>
           </DialogHeader>
           <div className="min-h-0 flex-1 overflow-y-auto px-5 pt-4">

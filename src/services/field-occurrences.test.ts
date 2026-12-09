@@ -5,8 +5,10 @@ import {
   FRESH_FIX_MS,
   assessDeviceSignal,
 } from "@/services/proximity-policy";
+import { pointInGoias } from "@/lib/goias";
 import {
   includeOccurrence,
+  officerCoversPoint,
   pointInsideOfficerRadius,
 } from "@/services/field-occurrences";
 
@@ -88,6 +90,33 @@ describe("ocorrência no raio do policial", () => {
         victimInside: true,
         aggressorValid: true,
         aggressorInside: true,
+      }),
+      false,
+    );
+  });
+
+  it("com todo o estado, cobre Goiás e deixa de fora quem está fora", () => {
+    assert.equal(pointInGoias(-16.6869, -49.2648), true);
+    assert.equal(pointInGoias(-23.55, -46.63), false);
+    assert.equal(
+      officerCoversPoint({
+        statewide: true,
+        officerLatitude: -16.7,
+        officerLongitude: -49.3,
+        officerAccuracyMeters: 20,
+        radiusMeters: 500,
+        point: { latitude: -13.44, longitude: -49.15 },
+      }),
+      true,
+    );
+    assert.equal(
+      officerCoversPoint({
+        statewide: true,
+        officerLatitude: -16.7,
+        officerLongitude: -49.3,
+        officerAccuracyMeters: 20,
+        radiusMeters: 500,
+        point: { latitude: -23.55, longitude: -46.63 },
       }),
       false,
     );

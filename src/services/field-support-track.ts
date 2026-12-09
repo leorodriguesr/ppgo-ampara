@@ -7,9 +7,10 @@ import {
   InmateOutOfWindowError,
 } from "@/integrations/ankle-monitor/errors";
 import { haversineDistanceMeters } from "@/lib/geo";
+import { reportRouteLinks } from "@/lib/support-clock";
 import { violationBlocksClosure } from "@/lib/protection-order-violation";
 import { prisma } from "@/lib/prisma";
-import { pointInsideOfficerRadius } from "@/services/field-occurrences";
+import { officerCoversPoint } from "@/services/field-occurrences";
 import { writeAuditLog } from "@/services/write-audit-log";
 import { OFFICER_CURRENT_WINDOW_MS } from "@/services/field-officer-location";
 import {
@@ -394,6 +395,7 @@ function seesOrder(
     longitude: number;
     accuracyMeters: number;
     radiusMeters: number;
+    statewide: boolean;
   },
   order: SupportOrder,
 ) {
@@ -403,7 +405,8 @@ function seesOrder(
     order.lookupStatus === "OK" ? aggressorPoint(order) : null;
   const inside = (point: SupportLatLng | null) =>
     point != null &&
-    pointInsideOfficerRadius({
+    officerCoversPoint({
+      statewide: officer.statewide,
       officerLatitude: officer.latitude,
       officerLongitude: officer.longitude,
       officerAccuracyMeters: officer.accuracyMeters,
@@ -550,6 +553,7 @@ export async function recordFieldSupport(
       longitude: true,
       accuracyMeters: true,
       radiusMeters: true,
+      statewide: true,
       recordedAt: true,
       gpsOffAt: true,
       routeTarget: true,
@@ -602,6 +606,7 @@ export async function recordFieldSupport(
           longitude: officer.longitude,
           accuracyMeters: officer.accuracyMeters,
           radiusMeters: officer.radiusMeters,
+          statewide: officer.statewide,
         },
         order,
       );
@@ -876,7 +881,7 @@ export async function listReportSupport(
   db: SupportDb = prisma,
 ) {
   const window = reportSupportWindow({ from, to });
-  const [officers, inmate] = await Promise.all([
+  const [officers, inmate, order] = await Promise.all([
     db.fieldOfficerTrackPoint.findMany({
       where: {
         protectionOrderId: orderId,
@@ -898,6 +903,10 @@ export async function listReportSupport(
       },
       orderBy: { recordedAt: "asc" },
       select: { latitude: true, longitude: true, recordedAt: true },
+    }),
+    db.protectionOrder.findUnique({
+      where: { id: orderId },
+      select: { publicId: true },
     }),
   ]);
   const grouped = new Map<
@@ -921,6 +930,20 @@ export async function listReportSupport(
     });
     grouped.set(point.fieldOfficerId, trail);
   }
+  const officerIds = [...grouped.keys()];
+  const events =
+    order && officerIds.length > 0
+      ? await db.auditLog.findMany({
+          where: {
+            action: "FIELD_OFFICER_ROUTE",
+            entityType: "field_officer",
+            entityId: { in: officerIds },
+            createdAt: { lte: window.to },
+          },
+          orderBy: { createdAt: "asc" },
+          select: { entityId: true, createdAt: true, metadata: true },
+        })
+      : [];
   return {
     officers: [...grouped.values()],
     inmate: inmate.map((point) => ({
@@ -928,6 +951,14 @@ export async function listReportSupport(
       longitude: point.longitude,
       recordedAt: point.recordedAt.toISOString(),
     })),
+    routes: reportRouteLinks({
+      occurrencePublicId: order?.publicId ?? "",
+      events: events.flatMap((event) =>
+        event.entityId
+          ? [{ officerId: event.entityId, createdAt: event.createdAt, metadata: event.metadata }]
+          : [],
+      ),
+    }),
   };
 }
 

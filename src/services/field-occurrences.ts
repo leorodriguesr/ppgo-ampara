@@ -1,11 +1,13 @@
 import type { Prisma, PrismaClient } from "@/generated/prisma/client";
 
+import { pointInGoias } from "@/lib/goias";
 import { haversineDistanceMeters } from "@/lib/geo";
 import { prisma } from "@/lib/prisma";
 import { violationBlocksClosure } from "@/lib/protection-order-violation";
 import { findFieldOfficerDevice } from "@/lib/field-officer-auth";
 import { AppError, NotFoundError } from "@/lib/errors";
 import {
+  OFFICER_USABLE_ACCURACY_METERS,
   officerFixIsCurrent,
 } from "@/services/field-officer-location";
 import {
@@ -49,6 +51,20 @@ export function pointInsideOfficerRadius(input: {
       ? input.point.accuracyMeters
       : 0;
   return distance + input.officerAccuracyMeters + pointAccuracy <= input.radiusMeters;
+}
+
+export function officerCoversPoint(input: {
+  statewide: boolean;
+  officerLatitude: number;
+  officerLongitude: number;
+  officerAccuracyMeters: number;
+  radiusMeters: number;
+  point: Point;
+}) {
+  if (input.statewide) {
+    return pointInGoias(input.point.latitude, input.point.longitude);
+  }
+  return pointInsideOfficerRadius(input);
 }
 
 export function includeOccurrence(input: {
@@ -135,6 +151,7 @@ type LoadedOfficer = {
   longitude: number | null;
   accuracyMeters: number | null;
   radiusMeters: number;
+  statewide: boolean;
 };
 
 export type FieldMapPoint = {
@@ -160,7 +177,8 @@ function placed(
     officerLatitude != null &&
     officerLongitude != null &&
     officerAccuracyMeters != null &&
-    pointInsideOfficerRadius({
+    officerCoversPoint({
+      statewide: officer.statewide,
       officerLatitude,
       officerLongitude,
       officerAccuracyMeters,
@@ -280,6 +298,7 @@ async function loadOfficer(deviceToken: string, db: OccurrenceDb) {
       longitude: true,
       accuracyMeters: true,
       radiusMeters: true,
+      statewide: true,
       recordedAt: true,
       lastContactAt: true,
       gpsOffAt: true,
@@ -300,7 +319,9 @@ async function loadOfficer(deviceToken: string, db: OccurrenceDb) {
     lastContactAt: officer.lastContactAt,
     recordedAt: officer.recordedAt,
     accuracyMeters: officer.accuracyMeters,
-    radiusMeters: officer.radiusMeters,
+    radiusMeters: officer.statewide
+      ? Math.max(officer.radiusMeters, OFFICER_USABLE_ACCURACY_METERS)
+      : officer.radiusMeters,
     gpsOffAt: officer.gpsOffAt,
   });
   return {
@@ -311,6 +332,7 @@ async function loadOfficer(deviceToken: string, db: OccurrenceDb) {
       longitude: officer.longitude,
       accuracyMeters: officer.accuracyMeters,
       radiusMeters: officer.radiusMeters,
+      statewide: officer.statewide,
     } satisfies LoadedOfficer,
     pursuitOccurrencePublicId:
       officer.routeStartedAt &&
@@ -389,7 +411,8 @@ function officerPayload(officer: LoadedOfficer) {
     latitude: officer.latitude,
     longitude: officer.longitude,
     accuracyMeters: officer.accuracyMeters,
-    radiusMeters: officer.radiusMeters,
+    radiusMeters: officer.statewide ? 0 : officer.radiusMeters,
+    statewide: officer.statewide,
     current: officer.current,
   };
 }

@@ -55,7 +55,7 @@ export function selectedOfficerRadius(
 ) {
   if (!selectedId) return null;
   const officer = officers.find((item) => item.id === selectedId);
-  if (!officer) return null;
+  if (!officer || officer.statewide) return null;
   return {
     latitude: officer.latitude,
     longitude: officer.longitude,
