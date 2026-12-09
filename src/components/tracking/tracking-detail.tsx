@@ -99,8 +99,8 @@ export function TrackingDetail({ orderId }: { orderId: string }) {
   const support = data?.support;
   const supportAvailable = Boolean(
     support &&
-      (support.officers.some((officer) => officer.points.length > 0) ||
-        support.inmate.length > 0),
+    (support.officers.some((officer) => officer.points.length > 0) ||
+      support.inmate.length > 0),
   );
 
   useEffect(() => {
@@ -243,32 +243,29 @@ export function TrackingDetail({ orderId }: { orderId: string }) {
               : "Carregando…"}
           </p>
         </div>
-        <div className="flex items-center gap-3">
-        <label className="flex items-center gap-2 text-sm text-[#1B2A41]">
-          <input
-            type="checkbox"
-            className="size-4 accent-[#0F766E]"
-            checked={showSupport}
-            disabled={!supportAvailable}
-            onChange={(event) => setShowSupport(event.target.checked)}
-          />
-          <span>
-            Apoio policial
-            <span className="block text-xs font-normal text-[#6B7280]">
-              Posição e percurso dos policiais no acompanhamento.
+        <div className="flex items-center gap-10">
+          <label className="flex items-center gap-2 text-sm text-[#1B2A41]">
+            <input
+              type="checkbox"
+              className="size-4 accent-[#0F766E]"
+              checked={showSupport}
+              disabled={!supportAvailable}
+              onChange={(event) => setShowSupport(event.target.checked)}
+            />
+            <span>
+              Apoio policial
             </span>
-          </span>
-        </label>
-        <Button
-          type="button"
-          variant="outline"
-          className="cursor-pointer"
-          disabled={!data?.order || points.length === 0 || downloading}
-          onClick={() => void downloadReport()}
-        >
-          <Download className="size-4" />
-          {downloading ? "Gerando…" : "Baixar relatório"}
-        </Button>
+          </label>
+          <Button
+            type="button"
+            variant="outline"
+            className="cursor-pointer"
+            disabled={!data?.order || points.length === 0 || downloading}
+            onClick={() => void downloadReport()}
+          >
+            <Download className="size-4" />
+            {downloading ? "Gerando…" : "Baixar relatório"}
+          </Button>
         </div>
       </div>
 
@@ -335,7 +332,7 @@ export function TrackingDetail({ orderId }: { orderId: string }) {
               const showDay =
                 index === 0 ||
                 dayKey(item.recordedAt) !==
-                  dayKey(data.narrative[index - 1].recordedAt);
+                dayKey(data.narrative[index - 1].recordedAt);
               const active = item.kind === "point" && item.id === selectedId;
               return (
                 <div key={item.id} id={item.kind === "point" ? `narrativa-${item.id}` : undefined}>

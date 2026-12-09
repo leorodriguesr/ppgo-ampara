@@ -105,6 +105,39 @@ export async function generateFieldOfficerPairingService(
   };
 }
 
+export async function revokeFieldOfficerPairingTokensService(
+  fieldOfficerId: string,
+  actorUserId: string,
+  meta?: AuditMeta,
+  db: PrismaClient = prisma,
+) {
+  const officer = await findActiveFieldOfficerById(fieldOfficerId, db);
+  if (!officer) {
+    throw new NotFoundError("Policial não encontrado");
+  }
+
+  const result = await revokePendingFieldOfficerPairingTokens(officer.id, db);
+
+  await writeAuditLog(
+    {
+      actorUserId,
+      actorType: "USER",
+      action: "PAIRING_TOKEN_REVOKED",
+      entityType: "FieldOfficer",
+      entityId: officer.id,
+      ip: meta?.ip,
+      userAgent: meta?.userAgent,
+      metadata: {
+        publicId: officer.publicId,
+        revokedCount: result.count,
+      },
+    },
+    db,
+  );
+
+  return { revokedCount: result.count };
+}
+
 export async function listFieldOfficerDevicesService(
   fieldOfficerId: string,
   db: PrismaClient = prisma,

@@ -6,10 +6,13 @@ import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { NativeSelect } from "@/components/ui/native-select";
+import { FIELD_OFFICER_CORPS } from "@/modules/field-officers/corps";
 
 export type FieldOfficerFormValues = {
   fullName: string;
   phone?: string | null;
+  corps?: string | null;
   radiusMeters: number;
 };
 
@@ -47,6 +50,7 @@ export function FieldOfficerForm({
   onCancel,
 }: FieldOfficerFormProps) {
   const [fullName, setFullName] = useState(initialValues?.fullName ?? "");
+  const [corps, setCorps] = useState(initialValues?.corps ?? "");
   const [phone, setPhone] = useState(formatPhone(initialValues?.phone ?? ""));
   const [radius, setRadius] = useState(
     initialValues?.radiusMeters != null ? String(initialValues.radiusMeters) : "",
@@ -65,6 +69,7 @@ export function FieldOfficerForm({
     const payload = {
       fullName: fullName.trim(),
       phone: phone.trim(),
+      corps,
       radiusMeters: radiusNumber,
     };
 
@@ -106,8 +111,30 @@ export function FieldOfficerForm({
     <form onSubmit={handleSubmit}>
       <div className="space-y-5">
         <div className="space-y-1.5">
+          <Label htmlFor="officer-corps" className="text-[#1B2A41]">
+            Corporação
+            <span className="ml-0.5 text-[#C62828]">*</span>
+          </Label>
+          <NativeSelect
+            id="officer-corps"
+            value={corps}
+            onChange={(event) => setCorps(event.target.value)}
+            required
+            className="h-10"
+          >
+            <option value="" disabled>
+              Selecione a corporação
+            </option>
+            {FIELD_OFFICER_CORPS.map((item) => (
+              <option key={item.value} value={item.value}>
+                {item.label}
+              </option>
+            ))}
+          </NativeSelect>
+        </div>
+        <div className="space-y-1.5">
           <Label htmlFor="officer-name" className="text-[#1B2A41]">
-            Nome
+            Identificação
             <span className="ml-0.5 text-[#C62828]">*</span>
           </Label>
           <Input
@@ -118,7 +145,7 @@ export function FieldOfficerForm({
             minLength={3}
             maxLength={200}
             autoComplete="name"
-            placeholder="Nome do policial"
+            placeholder="Identificação"
             className={fieldClass}
           />
         </div>
@@ -172,7 +199,7 @@ export function FieldOfficerForm({
         </Button>
         <Button
           type="submit"
-          disabled={saving || fullName.trim().length < 3 || !radiusReady}
+          disabled={saving || fullName.trim().length < 3 || !corps || !radiusReady}
           className="ampara-create cursor-pointer"
         >
           {saving ? <Loader2 className="animate-spin" /> : null}

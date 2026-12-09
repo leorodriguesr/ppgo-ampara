@@ -65,7 +65,7 @@ async function clearAuditRejection() {
 
 async function officer(actorId: string, fullName = "Ana Souza") {
   return createFieldOfficerService(
-    { fullName, phone: "62999999999", radiusMeters: 500 },
+    { fullName, phone: "62999999999", corps: "PENAL", radiusMeters: 500 },
     actorId,
     undefined,
     db,

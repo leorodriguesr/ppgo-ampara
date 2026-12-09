@@ -9,6 +9,7 @@ describe("cadastro do policial em campo", () => {
     assert.equal(
       createFieldOfficerSchema.parse({
         fullName: "Ana Souza",
+        corps: "PENAL",
         radiusMeters: 50,
       }).radiusMeters,
       50,
@@ -16,6 +17,7 @@ describe("cadastro do policial em campo", () => {
     assert.equal(
       createFieldOfficerSchema.parse({
         fullName: "Ana Souza",
+        corps: "HIGHWAY",
         radiusMeters: "50000",
       }).radiusMeters,
       50000,
@@ -26,6 +28,7 @@ describe("cadastro do policial em campo", () => {
     assert.equal(
       createFieldOfficerSchema.safeParse({
         fullName: "Ana Souza",
+        corps: "PENAL",
         radiusMeters: 49,
       }).success,
       false,
@@ -33,7 +36,16 @@ describe("cadastro do policial em campo", () => {
     assert.equal(
       createFieldOfficerSchema.safeParse({
         fullName: "Ana Souza",
+        corps: "PENAL",
         radiusMeters: 50001,
+      }).success,
+      false,
+    );
+    assert.equal(
+      createFieldOfficerSchema.safeParse({
+        fullName: "Ana Souza",
+        corps: "BOMBEIROS",
+        radiusMeters: 500,
       }).success,
       false,
     );

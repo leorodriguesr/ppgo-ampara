@@ -57,6 +57,7 @@ function toPublicOfficer(officer: OfficerRow, now: Date) {
     publicId: officer.publicId,
     fullName: officer.fullName,
     phone: officer.phone,
+    corps: officer.corps,
     radiusMeters: officer.radiusMeters,
     createdAt: officer.createdAt,
     deviceLink,
@@ -73,6 +74,7 @@ export async function createFieldOfficerService(
     const officer = await createFieldOfficer(tx, {
       fullName: input.fullName,
       phone: input.phone,
+      corps: input.corps,
       radiusMeters: input.radiusMeters,
       createdById: actorUserId,
     });
@@ -89,6 +91,7 @@ export async function createFieldOfficerService(
         metadata: {
           publicId: officer.publicId,
           fullName: officer.fullName,
+          corps: officer.corps,
           radiusMeters: officer.radiusMeters,
         },
       },
@@ -110,6 +113,7 @@ export async function updateFieldOfficerService(
     const officer = await updateActiveFieldOfficer(tx, id, {
       fullName: input.fullName,
       phone: input.phone === undefined ? undefined : input.phone,
+      corps: input.corps,
       radiusMeters: input.radiusMeters,
     });
     if (!officer) {

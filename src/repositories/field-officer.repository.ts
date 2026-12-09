@@ -1,6 +1,7 @@
 import type { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import { fieldOfficerListWhere } from "@/modules/field-officers/list-where";
+import type { CreateFieldOfficerInput } from "@/modules/field-officers/schemas";
 
 const activeDeviceSelect = {
   where: { status: "ACTIVE" as const },
@@ -17,6 +18,7 @@ const listSelect = {
   publicId: true,
   fullName: true,
   phone: true,
+  corps: true,
   radiusMeters: true,
   removedAt: true,
   recordedAt: true,
@@ -39,6 +41,7 @@ export async function createFieldOfficer(
   data: {
     fullName: string;
     phone?: string;
+    corps: CreateFieldOfficerInput["corps"];
     radiusMeters: number;
     createdById: string;
   },
@@ -55,6 +58,7 @@ export async function updateActiveFieldOfficer(
   data: {
     fullName?: string;
     phone?: string | null;
+    corps?: CreateFieldOfficerInput["corps"];
     radiusMeters?: number;
   },
 ) {

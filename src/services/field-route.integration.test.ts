@@ -67,7 +67,7 @@ async function actor(label: string) {
 
 async function paired(userId: string, fullName: string) {
   const officer = await createFieldOfficerService(
-    { fullName, phone: undefined, radiusMeters: 8000 },
+    { fullName, phone: undefined, corps: "PENAL", radiusMeters: 8000 },
     userId,
     undefined,
     db,

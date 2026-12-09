@@ -26,6 +26,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { formatPersonName } from "@/lib/format";
+import { FIELD_OFFICER_CORPS } from "@/modules/field-officers/corps";
 import type { DeviceLink } from "@/services/proximity-policy";
 
 type FieldOfficerRow = {
@@ -33,6 +34,7 @@ type FieldOfficerRow = {
   publicId: string;
   fullName: string;
   phone: string | null;
+  corps: string | null;
   radiusMeters: number;
   createdAt: string;
   deviceLink: DeviceLink;
@@ -171,8 +173,8 @@ export function FieldOfficersList() {
           id="field-officer-search"
           value={q}
           onChange={setQ}
-          placeholder="Nome ou telefone"
-          label="Nome ou telefone"
+          placeholder="Identificação ou telefone"
+          label="Identificação ou telefone"
         />
         <ListSearchSubmit />
       </ListSearch>
@@ -186,10 +188,11 @@ export function FieldOfficersList() {
 
         {!loading && result && result.data.length > 0 ? (
           <div className="overflow-x-auto rounded-xl">
-            <table className="w-full min-w-[720px] text-left text-sm whitespace-nowrap">
+            <table className="w-full min-w-[960px] text-left text-sm whitespace-nowrap">
               <thead className="ampara-thead text-sm font-semibold">
                 <tr>
-                  <th className="py-2.5 pr-4 pl-3 font-semibold">Nome</th>
+                  <th className="py-2.5 pr-4 pl-3 font-semibold">Identificação</th>
+                  <th className="py-2.5 pr-4 font-semibold">Corporação</th>
                   <th className="py-2.5 pr-4 font-semibold">Telefone</th>
                   <th className="py-2.5 pr-4 font-semibold">Raio de atuação</th>
                   <th className="py-2.5 pr-4 font-semibold">
@@ -209,6 +212,9 @@ export function FieldOfficersList() {
                   >
                     <td className="py-3 pr-4 pl-3 font-normal text-[#1B2A41]">
                       {formatPersonName(officer.fullName)}
+                    </td>
+                    <td className="py-3 pr-4 font-normal text-[#1B2A41]">
+                      {FIELD_OFFICER_CORPS.find((item) => item.value === officer.corps)?.label ?? "—"}
                     </td>
                     <td className="py-3 pr-4 font-normal text-[#1B2A41]">
                       {officer.phone || "—"}
@@ -308,7 +314,7 @@ export function FieldOfficersList() {
           <DialogHeader>
             <DialogTitle tone="teal">Novo policial</DialogTitle>
             <DialogDescription>
-              Nome, telefone e o raio de atuação em metros.
+              Corporação, identificação, telefone e o raio de atuação em metros.
             </DialogDescription>
           </DialogHeader>
           <div className="min-h-0 flex-1 overflow-y-auto px-5 pt-4">
@@ -331,7 +337,7 @@ export function FieldOfficersList() {
           <DialogHeader>
             <DialogTitle tone="teal">Editar policial</DialogTitle>
             <DialogDescription>
-              Atualize o nome, o telefone ou o raio de atuação.
+              Atualize a corporação, a identificação, o telefone ou o raio de atuação.
             </DialogDescription>
           </DialogHeader>
           {editing ? (

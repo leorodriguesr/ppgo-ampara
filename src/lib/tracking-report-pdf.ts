@@ -9,7 +9,7 @@ import {
 
 import { haversineDistanceMeters } from "@/lib/geo";
 import { supportInmateDrawing, supportStoredLabel } from "@/lib/support-clock";
-import { paintVehicleMark, VEHICLE_MARK } from "@/components/operations/vehicle-mark";
+import { paintVehicleMark, REPORT_VEHICLE_MARK } from "@/components/operations/vehicle-mark";
 
 type Zone = "WATCH" | "VIOLATION" | "OUTSIDE";
 
@@ -374,7 +374,7 @@ async function renderMap(
     if (!last) continue;
     const at = pixel(last);
     paintVehicleMark(context, at.x, at.y);
-    paintSupportLabel(at.x, at.y + VEHICLE_MARK.height / 2 + 4, "Viatura", last.recordedAt);
+    paintSupportLabel(at.x, at.y + REPORT_VEHICLE_MARK.height / 2 + 4, "Viatura", last.recordedAt);
   }
   const inmatePoints = support?.inmate ?? [];
   const inmateDraw = supportInmateDrawing(inmatePoints.length);

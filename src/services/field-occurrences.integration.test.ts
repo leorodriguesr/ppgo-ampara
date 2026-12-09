@@ -149,7 +149,7 @@ describe("ocorrências no raio no Postgres de teste", () => {
   it("inclui vítima ou agressor válido e deixa a zona de observação de fora", async () => {
     const user = await actor("occ");
     const officer = await createFieldOfficerService(
-      { fullName: "Paulo Lima", phone: undefined, radiusMeters: 500 },
+      { fullName: "Paulo Lima", phone: undefined, corps: "PENAL", radiusMeters: 500 },
       user.id,
       undefined,
       db,
@@ -256,7 +256,7 @@ describe("ocorrências no raio no Postgres de teste", () => {
   it("alterna a posição do agressor sem misturar as fontes", async () => {
     const user = await actor("pursuit-fix");
     const officer = await createFieldOfficerService(
-      { fullName: "Paulo Lima", phone: undefined, radiusMeters: 8000 },
+      { fullName: "Paulo Lima", phone: undefined, corps: "PENAL", radiusMeters: 8000 },
       user.id,
       undefined,
       db,

@@ -298,7 +298,7 @@ export function OperationsBoard() {
                 : "bg-white text-[#1B2A41] ring-[#D8DEE6] hover:bg-[#F4F6F8] dark:bg-[#262626] dark:text-white dark:ring-white/15 dark:hover:bg-[#303030]",
             )}
           >
-            <VehicleGlyph className="size-5" />
+            <VehicleGlyph className="size-6" bodyOpacity={0.9} />
           </button>
           <button
             type="button"

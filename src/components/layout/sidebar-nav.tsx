@@ -13,6 +13,7 @@ import {
   Users,
 } from "lucide-react";
 
+import { VehicleGlyph } from "@/components/operations/vehicle-mark";
 import { cn } from "@/lib/utils";
 import type { AppRole } from "@/lib/rbac";
 
@@ -213,11 +214,7 @@ export function SidebarNav({ role, onNavigate }: SidebarNavProps) {
                     )}
                   >
                     {item.href === "/apoio-policial" ? (
-                      <img
-                        src="/icons/viatura.png?v=2"
-                        alt=""
-                        className="size-5 object-contain"
-                      />
+                      <VehicleGlyph className="size-5" bodyOpacity={0.9} />
                     ) : Icon ? (
                       <Icon className="size-4" />
                     ) : null}

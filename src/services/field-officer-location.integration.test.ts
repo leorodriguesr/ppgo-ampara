@@ -31,7 +31,7 @@ async function pairedOfficer() {
   });
   createdUserIds.push(actor.id);
   const officer = await createFieldOfficerService(
-    { fullName: "Paulo Lima", phone: undefined, radiusMeters: 300 },
+    { fullName: "Paulo Lima", phone: undefined, corps: "PENAL", radiusMeters: 300 },
     actor.id,
     undefined,
     db,

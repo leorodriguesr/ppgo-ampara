@@ -442,6 +442,7 @@ model FieldOfficer {
   publicId          String    @unique @default(cuid())
   fullName          String
   phone             String?
+  corps             FieldOfficerCorps?
   radiusMeters      Int
   removedAt         DateTime?
   latitude          Float?
@@ -477,6 +478,16 @@ model FieldOfficer {
   @@index([createdById])
   @@index([removedAt])
   @@map("field_officer")
+}
+
+enum FieldOfficerCorps {
+  PENAL
+  MILITARY
+  CIVIL
+  METROPOLITAN_GUARD
+  FORENSIC
+  FEDERAL
+  HIGHWAY
 }
 
 enum FieldSupportPhase {

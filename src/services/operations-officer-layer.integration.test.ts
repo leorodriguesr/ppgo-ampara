@@ -81,7 +81,7 @@ describe("policiais na camada do acompanhamento", () => {
     });
     createdUserIds.push(user.id);
     const officer = await createFieldOfficerService(
-      { fullName: "Paulo Lima", phone: undefined, radiusMeters: 500 },
+      { fullName: "Paulo Lima", phone: undefined, corps: "PENAL", radiusMeters: 500 },
       user.id,
       undefined,
       db,

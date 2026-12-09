@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { FIELD_OFFICER_CORPS_VALUES } from "@/modules/field-officers/corps";
+
 const fullName = z
   .string()
   .trim()
@@ -14,6 +16,10 @@ const phone = z
   .or(z.literal(""))
   .transform((value) => (value ? value : undefined));
 
+const corps = z.enum(FIELD_OFFICER_CORPS_VALUES, {
+  message: "Selecione a corporação",
+});
+
 const radiusMeters = z.coerce
   .number()
   .int("O raio deve ser um número inteiro")
@@ -23,12 +29,14 @@ const radiusMeters = z.coerce
 export const createFieldOfficerSchema = z.object({
   fullName,
   phone,
+  corps,
   radiusMeters,
 });
 
 export const updateFieldOfficerSchema = z
   .object({
     fullName: fullName.optional(),
+    corps: corps.optional(),
     phone: z
       .union([z.string().trim().max(30), z.literal(""), z.null()])
       .optional()
