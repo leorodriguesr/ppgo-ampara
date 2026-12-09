@@ -352,6 +352,7 @@ export function playbackTrailAt(
     });
     return trailAlongRoute([first, ...middle, end], along);
   }
+  if (!start) return [];
   const covered = trailUntil(points, fromAt);
   const middle = timedTrail(points).filter((point) => {
     const at = Date.parse(point.recordedAt ?? "");
