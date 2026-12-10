@@ -7,7 +7,7 @@
     "build": "next build --turbopack",
     "start": "next start",
     "lint": "eslint",
-    "test": "tsx --test src/services/proximity-policy.test.ts src/services/tracking-plan.test.ts src/lib/geocode-queue.test.ts src/services/retention.test.ts src/modules/field-officers/schemas.test.ts src/services/field-officer-test-database.test.ts src/services/field-officer-pairing.test.ts src/services/field-officer-location.test.ts src/services/field-occurrences.test.ts src/services/field-route-policy.test.ts src/services/field-support-track.test.ts src/lib/support-clock.test.ts src/services/operations-officer-layer.test.ts src/services/operations-inmate-fix.test.ts src/services/marker-motion.test.ts",
+    "test": "tsx --test src/services/proximity-policy.test.ts src/services/tracking-plan.test.ts src/lib/geocode-queue.test.ts src/services/retention.test.ts src/modules/field-officers/schemas.test.ts src/services/field-officer-test-database.test.ts src/services/field-officer-pairing.test.ts src/services/field-officer-location.test.ts src/services/field-occurrences.test.ts src/services/field-route-policy.test.ts src/services/field-support-track.test.ts src/lib/support-clock.test.ts src/services/operations-officer-layer.test.ts src/services/operations-inmate-fix.test.ts src/services/inmate-phone-fix.test.ts src/services/inmate-pairing.test.ts src/services/marker-motion.test.ts",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev",
     "db:push": "prisma db push",

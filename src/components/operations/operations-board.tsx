@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import { ArrowUpRight, MapPin, Menu, Phone, UserRound } from "lucide-react";
+import { ArrowUpRight, MapPin, Menu, Phone, Smartphone, UserRound } from "lucide-react";
 
 import { PoliciaPenalMark } from "@/components/brand/policia-penal-mark";
 import { useOpenMapMenu } from "@/components/layout/map-chrome";
@@ -85,6 +85,9 @@ function useMapPadding() {
     };
 }
 
+const BOARD_IDLE_MS = monitoringIntervals.farSeconds * 1000;
+const BOARD_WATCH_MS = monitoringIntervals.watchSeconds * 1000;
+
 function boardRefreshMs(tracks: OperationsTrack[] | undefined) {
   const idle = tracks?.some(
     (track) =>
@@ -94,8 +97,8 @@ function boardRefreshMs(tracks: OperationsTrack[] | undefined) {
   )
     ? monitoringIntervals.violationSeconds * 1000
     : tracks?.some((track) => track.zone === "watch")
-      ? monitoringIntervals.watchSeconds * 1000
-      : monitoringIntervals.farSeconds * 1000;
+      ? BOARD_WATCH_MS
+      : BOARD_IDLE_MS;
   return refreshMsWhilePursuit(
     tracks?.some((track) => track.supportPursuit) ?? false,
     idle,
@@ -116,6 +119,7 @@ export function OperationsBoard() {
   const [freshViolations, setFreshViolations] = useState<OperationsTrack[]>([]);
   const [showOfficers, setShowOfficers] = useState(false);
   const [showVictims, setShowVictims] = useState(false);
+  const [showInmatePhones, setShowInmatePhones] = useState(false);
   const [selectedOfficerId, setSelectedOfficerId] = useState<string | null>(null);
   const knownViolations = useRef<Set<string> | null>(null);
   const clock = useClock();
@@ -186,6 +190,18 @@ export function OperationsBoard() {
     [tracks],
   );
   const silent = board?.signals ?? [];
+  const outsidePhones = useMemo(
+    () =>
+      showInmatePhones
+        ? tracks.filter(
+            (track) =>
+              track.zone === "clear" &&
+              !track.supportPursuit &&
+              track.inmate.phoneLocation,
+          )
+        : [],
+    [showInmatePhones, tracks],
+  );
   const mapTracks = useMemo(() => {
     if (showVictims) return tracks.filter((track) => track.victim.location);
     return [
@@ -253,6 +269,7 @@ export function OperationsBoard() {
           pursuitLinks={board?.pursuitLinks ?? []}
           showOfficers={showOfficers}
           showAllVictims={showVictims}
+          outsidePhones={outsidePhones}
           selectedOfficerId={selectedOfficerId}
           padding={mapPadding}
           onSelect={focusTrack}
@@ -359,6 +376,27 @@ export function OperationsBoard() {
             ))}
           </ul>
         </div>
+      ) : null}
+
+      {user ? (
+        <button
+          type="button"
+          aria-pressed={showInmatePhones}
+          aria-label={
+            showInmatePhones
+              ? "Ocultar a posição do aplicativo do preso"
+              : "Ver a posição do aplicativo do preso"
+          }
+          onClick={() => setShowInmatePhones((current) => !current)}
+          className={cn(
+            "absolute bottom-4 right-4 z-[600] grid size-6 cursor-pointer place-items-center rounded-full md:right-[356px]",
+            showInmatePhones
+              ? "bg-[#1B2A41]/70 text-white"
+              : "text-[#1B2A41]/25 hover:text-[#1B2A41]/55 dark:text-white/20 dark:hover:text-white/50",
+          )}
+        >
+          <Smartphone className="size-3.5" />
+        </button>
       ) : null}
 
       <div className="pointer-events-none absolute bottom-4 left-14 z-[500] flex gap-3 rounded-lg bg-white/95 px-3 py-2 text-[11px] text-[#1B2A41] shadow-md ring-1 ring-[#D8DEE6] backdrop-blur-sm dark:bg-[#262626]/90 dark:text-slate-200 dark:ring-white/10">

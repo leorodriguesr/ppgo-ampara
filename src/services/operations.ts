@@ -12,6 +12,7 @@ import {
   victimInmateCandidate,
   type InmateSourceFix,
 } from "@/services/inmate-fix";
+import { freshInmatePhoneFix } from "@/services/inmate-phone-fix";
 import {
   distanceIsCurrent,
   expectedIntervalSeconds,
@@ -53,6 +54,18 @@ const boardInclude = {
       externalInmateId: true,
       simulatedLocation: {
         select: { latitude: true, longitude: true, updatedAt: true },
+      },
+      devices: {
+        where: { status: "ACTIVE" as const },
+        orderBy: { receivedAt: "desc" as const },
+        take: 1,
+        select: {
+          latitude: true,
+          longitude: true,
+          recordedAt: true,
+          receivedAt: true,
+          gpsOffAt: true,
+        },
       },
     },
   },
@@ -207,6 +220,25 @@ function buildTracks(
       inmateLocation = null;
     }
 
+    const phoneDevice = order.inmate.devices[0] ?? null;
+    const phoneFix = phoneDevice
+      ? freshInmatePhoneFix({
+          now,
+          latitude: phoneDevice.latitude,
+          longitude: phoneDevice.longitude,
+          recordedAt: phoneDevice.recordedAt,
+          receivedAt: phoneDevice.receivedAt,
+          gpsOffAt: phoneDevice.gpsOffAt,
+        })
+      : null;
+    const phoneLocation: OperationsPoint | null = phoneFix
+      ? {
+          latitude: phoneFix.latitude,
+          longitude: phoneFix.longitude,
+          recordedAt: phoneFix.recordedAt.toISOString(),
+        }
+      : null;
+
     return {
       orderId: order.id,
       publicId: order.publicId,
@@ -235,6 +267,7 @@ function buildTracks(
         name: order.inmate.fullName,
         phone: null,
         location: inmateLocation,
+        phoneLocation,
       },
       alertId: openAlert?.id ?? null,
     } satisfies OperationsTrack;

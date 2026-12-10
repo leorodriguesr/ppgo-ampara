@@ -24,7 +24,7 @@ import {
   trackMarkerStructure,
 } from "@/services/operations-officer-layer";
 import { vehicleMarkHtml, VEHICLE_MARK } from "@/components/operations/vehicle-mark";
-import { monitoringIntervals } from "@/services/proximity-policy";
+import { monitoringIntervals, officerIdleSeconds } from "@/services/proximity-policy";
 import { supportPositionIsStale, supportRecordedLabel } from "@/lib/support-clock";
 import type {
   OperationsOfficer,
@@ -45,6 +45,7 @@ type OperationsMapProps = {
   pursuitLinks?: OperationsPursuitLink[];
   showOfficers?: boolean;
   showAllVictims?: boolean;
+  outsidePhones?: OperationsTrack[];
   selectedOfficerId?: string | null;
   focusOrderId?: string | null;
   focusTick?: number;
@@ -99,6 +100,15 @@ function officerIcon(L: typeof import("leaflet"), stale: boolean) {
 }
 
 
+function phoneInmateIcon(L: typeof import("leaflet")) {
+  return L.divIcon({
+    className: "",
+    iconSize: [14, 14],
+    iconAnchor: [7, 7],
+    html: `<span style="display:block;width:14px;height:14px;border-radius:999px;background:#1B2A41;border:2px solid #fff;box-shadow:0 0 0 1px rgba(0,0,0,.2)"></span>`,
+  });
+}
+
 function inmateIcon(
   L: typeof import("leaflet"),
   zone: OperationsTrack["zone"],
@@ -138,12 +148,12 @@ function expectedTrackIntervalMs(zone: OperationsTrack["zone"]) {
   return monitoringIntervals.farSeconds * 1000;
 }
 
-/** O policial ainda envia a cada 45s. O deslize acompanha esse intervalo. */
-const OFFICER_GLIDE_INTERVAL_MS = monitoringIntervals.farSeconds * 1000;
+/** O policial sem rota envia a cada 20s. O deslize acompanha esse intervalo. */
+const OFFICER_GLIDE_INTERVAL_MS = officerIdleSeconds * 1000;
 
 type LatLngLayer = { setLatLng(latlng: [number, number]): void };
 
-function motionKey(actor: "v" | "i" | "o", id: string) {
+function motionKey(actor: "v" | "i" | "o" | "p", id: string) {
   return `${actor}:${id}`;
 }
 
@@ -528,6 +538,7 @@ export function OperationsMap({
   pursuitLinks = [],
   showOfficers = false,
   showAllVictims = false,
+  outsidePhones = [],
   selectedOfficerId = null,
   focusOrderId = null,
   focusTick = 0,
@@ -541,6 +552,7 @@ export function OperationsMap({
   const groupRef = useRef<LayerGroup | null>(null);
   const officerGroupRef = useRef<LayerGroup | null>(null);
   const drawnRef = useRef<Map<string, DrawnTrack>>(new Map());
+  const phoneMarkersRef = useRef<Map<string, Marker>>(new Map());
   const officerSceneRef = useRef<OfficerScene>(emptyOfficerScene());
   const motionRef = useRef<Map<string, MarkerMotion>>(new Map());
   const rafRef = useRef(0);
@@ -581,6 +593,13 @@ export function OperationsMap({
           continue;
         }
         drawn.inmate.setLatLng(point);
+      } else if (key.startsWith("p:")) {
+        const marker = phoneMarkersRef.current.get(key.slice(2));
+        if (!marker) {
+          motion.glide = null;
+          continue;
+        }
+        marker.setLatLng(point);
       } else if (key.startsWith("o:")) {
         const officerId = key.slice(2);
         const held = officerSceneRef.current.markers.get(officerId);
@@ -652,6 +671,7 @@ export function OperationsMap({
       raf.current = 0;
       motions.clear();
       drawn.clear();
+      phoneMarkersRef.current.clear();
       officerSceneRef.current = emptyOfficerScene();
       setMapReady(false);
     };
@@ -700,6 +720,8 @@ export function OperationsMap({
         if (current && current.kind !== nextKind) {
           for (const layer of current.layers) layer.remove();
           drawnRef.current.delete(track.orderId);
+          motionRef.current.delete(motionKey("v", track.orderId));
+          motionRef.current.delete(motionKey("i", track.orderId));
         }
 
         const drawn = drawnRef.current.get(track.orderId);
@@ -736,13 +758,55 @@ export function OperationsMap({
         motionRef.current.delete(motionKey("i", orderId));
       }
 
+      const phoneSeen = new Set<string>();
+      for (const track of outsidePhones) {
+        if (track.zone !== "clear" || track.supportPursuit) continue;
+        const phone = track.inmate.phoneLocation;
+        if (!phone) continue;
+        phoneSeen.add(track.orderId);
+        bounds.push([phone.latitude, phone.longitude]);
+        const point: [number, number] = [phone.latitude, phone.longitude];
+        const existing = phoneMarkersRef.current.get(track.orderId);
+        if (existing) {
+          followFix(
+            motionRef.current,
+            motionKey("p", track.orderId),
+            existing,
+            phone,
+            monitoringIntervals.violationSeconds * 1000,
+            kickMotion,
+            [],
+          );
+          existing.setTooltipContent(`${track.inmate.name} · aplicativo`);
+          continue;
+        }
+        const marker = L.marker(point, { icon: phoneInmateIcon(L) })
+          .bindTooltip(`${track.inmate.name} · aplicativo`, {
+            direction: "top",
+            offset: [0, -8],
+          })
+          .addTo(group);
+        openOnClick(marker, track.orderId, (orderId) => onSelectRef.current(orderId));
+        phoneMarkersRef.current.set(track.orderId, marker);
+        parkFix(motionRef.current, motionKey("p", track.orderId), phone);
+      }
+      for (const [orderId, marker] of phoneMarkersRef.current) {
+        if (phoneSeen.has(orderId)) continue;
+        marker.remove();
+        phoneMarkersRef.current.delete(orderId);
+        motionRef.current.delete(motionKey("p", orderId));
+      }
+
       if (!map) return;
       const pad = paddingRef.current;
       const focusKey = focusOrderId ? `${focusOrderId}:${focusTick}` : "";
       if (focusOrderId && focusRequestRef.current !== focusKey) {
-        const points = trackPoints(
-          tracks.find((track) => track.orderId === focusOrderId),
-        );
+        const focused = tracks.find((track) => track.orderId === focusOrderId);
+        const outside = outsidePhones.find((track) => track.orderId === focusOrderId);
+        const phone = outside?.inmate.phoneLocation;
+        const points = phone
+          ? ([[phone.latitude, phone.longitude]] as [number, number][])
+          : trackPoints(focused);
         if (points.length > 0) {
           focusRequestRef.current = focusKey;
           map.fitBounds(points, {
@@ -752,7 +816,7 @@ export function OperationsMap({
           });
         }
       } else if (!focusOrderId) {
-        const fitKey = `all:${focusTick}:${[...seen].sort().join(",")}`;
+        const fitKey = `all:${focusTick}:${[...seen].sort().join(",")}:${[...phoneSeen].sort().join(",")}`;
         if (bounds.length > 0 && fittedRef.current !== fitKey) {
           fittedRef.current = fitKey;
           map.fitBounds(bounds, {
@@ -767,7 +831,7 @@ export function OperationsMap({
     return () => {
       cancelled = true;
     };
-  }, [tracks, mapReady, focusOrderId, focusTick, showAllVictims]);
+  }, [tracks, outsidePhones, mapReady, focusOrderId, focusTick, showAllVictims]);
 
   useEffect(() => {
     const group = officerGroupRef.current;

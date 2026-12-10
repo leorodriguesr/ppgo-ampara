@@ -104,7 +104,7 @@ describe("ausência no Guardião", () => {
 
   it("trata medida segura como fora da janela", () => {
     assert.equal(stateAfterAbsence("SAFE"), "SAFE");
-    assert.equal(intervalAfterAbsence("SAFE"), 45);
+    assert.equal(intervalAfterAbsence("SAFE"), 20);
     assert.equal(
       zoneFromLookup({
         lookupStatus: "OUT_OF_WINDOW",
@@ -137,7 +137,7 @@ describe("gravação e intervalo com o preso na lista", () => {
     assert.equal(decision.shouldOpenAlert, true);
   });
 
-  it("pede 15 segundos dentro da área de atenção e 45 fora dela", () => {
+  it("pede 10 segundos dentro da área de atenção e 20 fora dela", () => {
     const insideWatch = decideFoundGeofence({
       radiusMeters: 300,
       watchRadiusMeters: 1000,
@@ -146,7 +146,7 @@ describe("gravação e intervalo com o preso na lista", () => {
       pendingCount: 0,
     });
     assert.equal(insideWatch.nextState, "SAFE");
-    assert.equal(insideWatch.nextCheckSeconds, 15);
+    assert.equal(insideWatch.nextCheckSeconds, 10);
 
     const far = decideFoundGeofence({
       radiusMeters: 300,
@@ -157,7 +157,7 @@ describe("gravação e intervalo com o preso na lista", () => {
     });
     assert.equal(far.nextState, "SAFE");
     assert.equal(far.persistFix, false);
-    assert.equal(far.nextCheckSeconds, 45);
+    assert.equal(far.nextCheckSeconds, 20);
   });
 });
 

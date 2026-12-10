@@ -29,6 +29,8 @@ import {
   isViolationOpen,
 } from "@/services/protection-order-expiry";
 import { redeemFieldOfficerPairingService } from "@/services/field-officer-pairing";
+import { redeemInmatePairingService } from "@/services/inmate-pairing";
+import { findFieldOfficerPairingTokenByHash } from "@/repositories/field-officer-pairing.repository";
 import { writeAuditLog } from "@/services/write-audit-log";
 
 type AuditMeta = {
@@ -190,7 +192,11 @@ export async function redeemPairingService(
   const pairingToken = await findPairingTokenByHash(tokenHash, db);
 
   if (!pairingToken) {
-    return redeemFieldOfficerPairingService(input, meta, db);
+    const officerToken = await findFieldOfficerPairingTokenByHash(tokenHash, db);
+    if (officerToken) {
+      return redeemFieldOfficerPairingService(input, meta, db);
+    }
+    return redeemInmatePairingService(input, meta, db);
   }
 
   if (pairingToken.status === "REDEEMED") {

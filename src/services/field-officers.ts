@@ -16,7 +16,7 @@ import {
 } from "@/repositories/field-officer.repository";
 import {
   deviceLinkForActiveOrder,
-  monitoringIntervals,
+  officerIdleSeconds,
   type DeviceLink,
 } from "@/services/proximity-policy";
 
@@ -48,7 +48,7 @@ function toPublicOfficer(officer: OfficerRow, now: Date) {
     lastContactAt: officer.lastContactAt ?? device?.lastSeenAt ?? null,
     lastGpsAt: officer.recordedAt,
     gpsOffAt: officer.gpsOffAt,
-    expectedSeconds: monitoringIntervals.farSeconds,
+    expectedSeconds: officerIdleSeconds,
     backgroundEnabled: device?.backgroundEnabled ?? null,
   });
 

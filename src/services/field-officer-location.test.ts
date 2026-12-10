@@ -48,8 +48,8 @@ describe("posição do policial", () => {
     assert.equal(current({ accuracyMeters: 400, radiusMeters: 300 }), false);
   });
 
-  it("pede posição a cada 5s com rota iniciada e a cada 45s sem rota", () => {
-    assert.equal(officerNextSendSeconds(null), 45);
+  it("pede posição a cada 5s com rota iniciada e a cada 20s sem rota", () => {
+    assert.equal(officerNextSendSeconds(null), 20);
     assert.equal(officerNextSendSeconds(now), 5);
   });
 

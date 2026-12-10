@@ -215,6 +215,8 @@ model Inmate {
   createdBy          User                     @relation("InmateCreatedBy", fields: [createdById], references: [id])
   protectionOrders   ProtectionOrder[]
   simulatedLocation  SimulatedInmateLocation?
+  pairingTokens      InmatePairingToken[]
+  devices            InmateDevice[]
 
   @@index([externalInmateId])
   @@index([createdById])
@@ -568,6 +570,55 @@ model FieldOfficerDevice {
 
   @@index([fieldOfficerId, status])
   @@map("field_officer_device")
+}
+
+/// QR para um celular enviar a posição do preso no lugar do Guardião.
+model InmatePairingToken {
+  id          String             @id @default(cuid())
+  inmateId    String
+  tokenHash   String             @unique
+  status      PairingTokenStatus @default(PENDING)
+  expiresAt   DateTime
+  redeemedAt  DateTime?
+  createdById String?
+  createdAt   DateTime           @default(now())
+
+  inmate Inmate @relation(fields: [inmateId], references: [id], onDelete: Cascade)
+
+  @@index([inmateId, status])
+  @@index([expiresAt])
+  @@map("inmate_pairing_token")
+}
+
+/// Um aparelho ativo por preso. A última coordenada fica aqui, fora do simulador.
+model InmateDevice {
+  id                String       @id @default(cuid())
+  publicId          String       @unique @default(cuid())
+  inmateId          String
+  status            DeviceStatus @default(ACTIVE)
+  platform          String
+  deviceBrand       String?
+  deviceModel       String?
+  pushToken         String?
+  deviceTokenHash   String       @unique
+  appVersion        String?
+  lastSeenAt        DateTime?
+  backgroundEnabled Boolean?
+  latitude          Float?
+  longitude         Float?
+  accuracyMeters    Float?
+  recordedAt        DateTime?
+  receivedAt        DateTime?
+  gpsOffAt          DateTime?
+  pairedAt          DateTime     @default(now())
+  revokedAt         DateTime?
+  createdAt         DateTime     @default(now())
+  updatedAt         DateTime     @updatedAt
+
+  inmate Inmate @relation(fields: [inmateId], references: [id], onDelete: Cascade)
+
+  @@index([inmateId, status])
+  @@map("inmate_device")
 }
 
 model AuditLog {

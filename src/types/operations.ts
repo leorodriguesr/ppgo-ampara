@@ -62,6 +62,8 @@ export type OperationsTrack = {
     name: string;
     phone: string | null;
     location: OperationsPoint | null;
+    /** Posição recebida do aplicativo do preso. Independente da área de atenção. */
+    phoneLocation?: OperationsPoint | null;
   };
   alertId: string | null;
   supportPursuit?: boolean;

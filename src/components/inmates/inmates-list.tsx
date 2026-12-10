@@ -1,8 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, Eye, Loader2, Pencil, Plus } from "lucide-react";
+import { ChevronLeft, ChevronRight, Eye, Loader2, Pencil, Plug2, Plus } from "lucide-react";
 
+import { InmateConnectDialog } from "@/components/inmates/inmate-connect-dialog";
 import { InmateForm } from "@/components/inmates/inmate-form";
 import { PageLoading } from "@/components/layout/page-loading";
 import { RowDeleteButton } from "@/components/layout/row-delete-button";
@@ -69,6 +70,9 @@ export function InmatesList() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
+  const [connecting, setConnecting] = useState<{ id: string; fullName: string } | null>(
+    null,
+  );
   const [viewingId, setViewingId] = useState<string | null>(null);
   const [editing, setEditing] = useState<InmateDetail | null>(null);
   const [details, setDetails] = useState<Record<string, InmateDetail>>({});
@@ -254,7 +258,7 @@ export function InmatesList() {
                   <th className="py-2.5 pr-4 font-semibold">Documento</th>
                   <th className="py-2.5 pr-4 font-semibold">Medidas</th>
                   <th className="py-2.5 pr-3 font-semibold">Cadastro</th>
-                  <th className="w-28 py-2.5 pr-2 pl-1 font-semibold" />
+                  <th className="w-36 py-2.5 pr-2 pl-1 font-semibold" />
                 </tr>
               </thead>
               <tbody>
@@ -279,8 +283,21 @@ export function InmatesList() {
                       <td className="py-3 pr-3 font-normal text-[#1B2A41]">
                         {formatDay(inmate.createdAt)}
                       </td>
-                      <td className="w-28 py-3 pr-2 pl-1">
+                      <td className="w-36 py-3 pr-2 pl-1">
                         <div className="flex items-center justify-end gap-1">
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon-xs"
+                            aria-label="Conectar celular do agressor"
+                            title="Conectar celular"
+                            className="cursor-pointer text-[#3949AB] hover:bg-transparent hover:text-[#283593] dark:text-[#9FA8DA] dark:hover:text-white"
+                            onClick={() =>
+                              setConnecting({ id: inmate.id, fullName: inmate.fullName })
+                            }
+                          >
+                            <Plug2 className="size-3.5" strokeWidth={1.75} />
+                          </Button>
                           <Button
                             type="button"
                             variant="ghost"
@@ -356,6 +373,16 @@ export function InmatesList() {
           </div>
         ) : null}
       </div>
+
+      <InmateConnectDialog
+        inmate={connecting}
+        onOpenChange={(open) => {
+          if (!open) setConnecting(null);
+        }}
+        onChanged={() => {
+          void load();
+        }}
+      />
 
       <PersonDetailDialog
         open={viewingId !== null && (Boolean(viewingDetail) || Boolean(detailError))}

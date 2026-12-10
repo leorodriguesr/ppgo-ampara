@@ -143,6 +143,8 @@ export async function deleteInmateById(id: string) {
       orders.map((order) => order.id),
       tx,
     );
+    await tx.inmateDevice.deleteMany({ where: { inmateId: id } });
+    await tx.inmatePairingToken.deleteMany({ where: { inmateId: id } });
     await tx.inmate.delete({ where: { id } });
     return true;
   });

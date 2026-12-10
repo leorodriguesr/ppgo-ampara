@@ -15,11 +15,14 @@ export type OperationsZone = "violation" | "watch" | "clear";
 
 /** Metas de consulta. O sistema operacional pode atrasar a tarefa. */
 export const monitoringIntervals = {
-  farSeconds: 45,
-  watchSeconds: 15,
+  farSeconds: 20,
+  watchSeconds: 10,
   violationSeconds: 5,
-  failedSeconds: 45,
+  failedSeconds: 20,
 } as const;
+
+/** Sem rota, o policial continua neste ritmo. A vítima longe usa farSeconds. */
+export const officerIdleSeconds = 20;
 
 /** Enquanto há rota ativa, o painel usa o intervalo que já existe na violação. */
 export function refreshMsWhilePursuit(hasActivePursuit: boolean, idleMs: number) {

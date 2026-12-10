@@ -5,26 +5,26 @@ import {
   recordFieldSupport,
   routeFollowIsLive,
 } from "@/services/field-support-track";
-import { monitoringIntervals } from "@/services/proximity-policy";
+import { monitoringIntervals, officerIdleSeconds } from "@/services/proximity-policy";
 import { AppError } from "@/lib/errors";
 import { prisma } from "@/lib/prisma";
 import { findFieldOfficerDevice } from "@/lib/field-officer-auth";
 
 type LocationDb = PrismaClient | Prisma.TransactionClient;
 
-/** Contato e idade do ponto. O envio desejado é 45s; o atraso do sistema não amplia esta janela. */
+/** Contato e idade do ponto. O envio desejado é 20s; o atraso do sistema não amplia esta janela. */
 export const OFFICER_CURRENT_WINDOW_MS = Math.max(
-  monitoringIntervals.farSeconds * 2 * 1000,
+  officerIdleSeconds * 2 * 1000,
   90_000,
 );
 
 /** Teto já usado no projeto. Acima disso o ponto fica guardado e deixa de ser centro atual. */
 export const OFFICER_USABLE_ACCURACY_METERS = 500;
 
-/** Rota iniciada usa o mesmo ciclo da violação. Sem rota, o envio segue em 45s. */
+/** Rota iniciada usa o mesmo ciclo da violação. Sem rota, o envio segue em 20s. */
 export function officerNextSendSeconds(routeStartedAt: Date | null) {
   if (routeStartedAt) return monitoringIntervals.violationSeconds;
-  return monitoringIntervals.farSeconds;
+  return officerIdleSeconds;
 }
 
 export function officerFixIsCurrent(input: {
