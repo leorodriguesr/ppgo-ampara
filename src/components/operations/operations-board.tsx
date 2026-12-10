@@ -88,12 +88,18 @@ function useMapPadding() {
 const BOARD_IDLE_MS = monitoringIntervals.farSeconds * 1000;
 const BOARD_WATCH_MS = monitoringIntervals.watchSeconds * 1000;
 
+function phoneFixIsLive(track: OperationsTrack) {
+  const recordedAt = Date.parse(track.inmate.phoneLocation?.recordedAt ?? "");
+  return Number.isFinite(recordedAt) && Date.now() - recordedAt < 2 * 60 * 1000;
+}
+
 function boardRefreshMs(tracks: OperationsTrack[] | undefined) {
   const idle = tracks?.some(
     (track) =>
       track.zone === "violation" ||
       track.geofenceState === "PENDING_VIOLATION" ||
-      track.geofenceState === "PENDING_SAFE",
+      track.geofenceState === "PENDING_SAFE" ||
+      phoneFixIsLive(track),
   )
     ? monitoringIntervals.violationSeconds * 1000
     : tracks?.some((track) => track.zone === "watch")

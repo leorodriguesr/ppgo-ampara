@@ -34,6 +34,8 @@ export type ProximityCommitInput = {
   nextClock: ClockSample | null;
   isSimulation: boolean;
   source?: string;
+  /** O preso enviou a posição. O GPS da vítima não muda neste commit. */
+  inmateDriven?: boolean;
   lookup:
     | { kind: "prechecked" }
     | {
@@ -134,19 +136,31 @@ export async function commitLockedProximity(
     };
 
     if (input.lookup.kind === "prechecked" || input.lookup.kind === "ok") {
-      const plan = planGeofenceCommit({
-        locked,
-        recordedAt: input.recordedAt,
-        now: input.checkedAt,
-        accuracyMeters: input.accuracyMeters,
-        distanceMeters:
-          input.lookup.kind === "ok" ? input.lookup.distanceMeters : 0,
-        deviceTime: input.deviceTime,
-        fixAgeMs: input.fixAgeMs,
-        fixAgeUncertaintyMs: input.fixAgeUncertaintyMs,
-        fixAgeBasis: input.fixAgeBasis,
-        clock: input.previousClock,
-      });
+      const plan =
+        input.inmateDriven && input.lookup.kind === "ok"
+          ? {
+              kind: "apply" as const,
+              evaluation: decideFoundGeofence({
+                radiusMeters: locked.radiusMeters,
+                watchRadiusMeters: locked.watchRadiusMeters,
+                distanceMeters: input.lookup.distanceMeters,
+                currentState: locked.geofenceState,
+                pendingCount: locked.pendingCount,
+              }),
+            }
+          : planGeofenceCommit({
+              locked,
+              recordedAt: input.recordedAt,
+              now: input.checkedAt,
+              accuracyMeters: input.accuracyMeters,
+              distanceMeters:
+                input.lookup.kind === "ok" ? input.lookup.distanceMeters : 0,
+              deviceTime: input.deviceTime,
+              fixAgeMs: input.fixAgeMs,
+              fixAgeUncertaintyMs: input.fixAgeUncertaintyMs,
+              fixAgeBasis: input.fixAgeBasis,
+              clock: input.previousClock,
+            });
 
       if (input.lookup.kind === "prechecked" && plan.kind === "apply") {
         throw new Error("Coordenada válida não pode ser commitada antes da consulta");
@@ -199,11 +213,15 @@ export async function commitLockedProximity(
           lastInmateLongitude: lookup.inmateLongitude,
           lastInmateAt: input.checkedAt,
           lookupStatus: "OK",
-          lastContactAt: input.checkedAt,
-          lastGpsAt: input.recordedAt,
-          gpsOffAt: null,
-          locationGap: "NONE",
-          ...(input.isSimulation && input.source === "APP"
+          ...(input.inmateDriven
+            ? {}
+            : {
+                lastContactAt: input.checkedAt,
+                lastGpsAt: input.recordedAt,
+                gpsOffAt: null,
+                locationGap: "NONE" as const,
+              }),
+          ...(input.isSimulation && input.source === "APP" && !input.inmateDriven
             ? {
                 simVictimLatitude: input.latitude,
                 simVictimLongitude: input.longitude,
@@ -266,7 +284,7 @@ export async function commitLockedProximity(
         alertOpen = false;
       }
 
-      if (evaluation.persistFix) {
+      if (evaluation.persistFix && !input.inmateDriven) {
         await tx.victimLocation.create({
           data: {
             protectionOrderId: input.orderId,

@@ -44,3 +44,20 @@ export function freshInmatePhoneFix(input: {
     recordedAt: input.receivedAt ?? stamp,
   };
 }
+
+/** Preso pareado no aplicativo não usa o Guardião. Sem ponto fresco, a consulta espera o celular. */
+export function realInmateLookupSource(
+  phone: {
+    latitude: number | null;
+    longitude: number | null;
+    recordedAt: Date | null;
+    receivedAt: Date | null;
+    gpsOffAt: Date | null;
+  } | null,
+  now: Date,
+) {
+  if (!phone) return "guardiao" as const;
+  return freshInmatePhoneFix({ now, ...phone })
+    ? ("phone" as const)
+    : ("phone-unavailable" as const);
+}

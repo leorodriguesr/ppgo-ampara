@@ -55,6 +55,8 @@ export function planMarkerMove(input: {
   now: number;
   startedAt: number;
   expectedIntervalMs: number;
+  /** O marcador percorre o intervalo inteiro, mesmo se a amostra chegou atrasada. */
+  continuous?: boolean;
 }):
   | { kind: "ignore" }
   | { kind: "snap"; motion: MarkerMotion }
@@ -91,11 +93,15 @@ export function planMarkerMove(input: {
   }
 
   const lateness = Math.max(0, input.now - next.recordedAt);
-  let durationMs = gapMs - lateness;
-  if (durationMs < MARKER_MOTION.minDurationMs) {
+  let durationMs = input.continuous
+    ? input.expectedIntervalMs
+    : gapMs - lateness;
+  if (!input.continuous && durationMs < MARKER_MOTION.minDurationMs) {
     durationMs = Math.min(gapMs, MARKER_MOTION.lateDurationCapMs);
   }
-  durationMs = Math.min(Math.max(durationMs, 0), gapMs);
+  if (!input.continuous) {
+    durationMs = Math.min(Math.max(durationMs, 0), gapMs);
+  }
   if (durationMs < 16) return { kind: "snap", motion: parkedMarkerMotion(next) };
 
   return {

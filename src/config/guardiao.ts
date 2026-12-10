@@ -5,7 +5,7 @@ const PATH =
 
 /** Temporário: credenciais no código até irem para o secret do K8s. */
 const GUARDIAO_API_TOKEN =
-  "o7b4vh9vkwyaqzbwi1l5a0twmqg04i0kzuccxdo63gfdvor5zvy7udxg7wpti12r";
+  "8mt398e61811cjo1o0jv49edb5gejt3ry6eg8r6nmrrd1olp7zr51os021o7429d";
 const GUARDIAO_DEVICE_KEY = "e118ec7b-dc3d-43f1-8ff3-28ec0c3fd5e6";
 
 const GUARDIAO = {

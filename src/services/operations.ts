@@ -12,7 +12,6 @@ import {
   victimInmateCandidate,
   type InmateSourceFix,
 } from "@/services/inmate-fix";
-import { freshInmatePhoneFix } from "@/services/inmate-phone-fix";
 import {
   distanceIsCurrent,
   expectedIntervalSeconds,
@@ -38,6 +37,30 @@ import type {
 } from "@/types/operations";
 
 export type { OperationsPoint, OperationsTrack, OperationsZone };
+
+function pairedPhoneLocation(device: {
+  latitude: number | null;
+  longitude: number | null;
+  recordedAt: Date | null;
+  receivedAt: Date | null;
+} | null): OperationsPoint | null {
+  if (
+    !device ||
+    device.latitude == null ||
+    device.longitude == null ||
+    !Number.isFinite(device.latitude) ||
+    !Number.isFinite(device.longitude)
+  ) {
+    return null;
+  }
+  const stamp = device.receivedAt ?? device.recordedAt;
+  if (!stamp) return null;
+  return {
+    latitude: device.latitude,
+    longitude: device.longitude,
+    recordedAt: stamp.toISOString(),
+  };
+}
 
 const STATE_RANK: Record<string, number> = {
   VIOLATING: 0,
@@ -220,24 +243,7 @@ function buildTracks(
       inmateLocation = null;
     }
 
-    const phoneDevice = order.inmate.devices[0] ?? null;
-    const phoneFix = phoneDevice
-      ? freshInmatePhoneFix({
-          now,
-          latitude: phoneDevice.latitude,
-          longitude: phoneDevice.longitude,
-          recordedAt: phoneDevice.recordedAt,
-          receivedAt: phoneDevice.receivedAt,
-          gpsOffAt: phoneDevice.gpsOffAt,
-        })
-      : null;
-    const phoneLocation: OperationsPoint | null = phoneFix
-      ? {
-          latitude: phoneFix.latitude,
-          longitude: phoneFix.longitude,
-          recordedAt: phoneFix.recordedAt.toISOString(),
-        }
-      : null;
+    const phoneLocation = pairedPhoneLocation(order.inmate.devices[0] ?? null);
 
     return {
       orderId: order.id,

@@ -142,6 +142,8 @@ function inmateIconKey(track: OperationsTrack, inmateStale: boolean) {
   return `${track.supportPursuit ? "violation" : track.zone}:${inmateStale ? "stale" : "fresh"}`;
 }
 
+const INMATE_GLIDE_MS = monitoringIntervals.violationSeconds * 1000;
+
 function expectedTrackIntervalMs(zone: OperationsTrack["zone"]) {
   if (zone === "violation") return monitoringIntervals.violationSeconds * 1000;
   if (zone === "watch") return monitoringIntervals.watchSeconds * 1000;
@@ -182,6 +184,7 @@ function followFix(
   expectedIntervalMs: number,
   kick: () => void,
   follow: LatLngLayer[],
+  continuous = false,
 ) {
   const recordedAt = Date.parse(fix.recordedAt);
   const current = marker.getLatLng();
@@ -192,6 +195,7 @@ function followFix(
     now: Date.now(),
     startedAt: performance.now(),
     expectedIntervalMs,
+    continuous,
   });
   if (plan.kind === "ignore") return;
   motions.set(key, plan.motion);
@@ -337,9 +341,10 @@ function moveTrack(
       motionKey("i", track.orderId),
       drawn.inmate,
       inmate,
-      intervalMs,
+      INMATE_GLIDE_MS,
       kick,
       [],
+      true,
     );
     if (drawn.inmateIconKey !== iconKey) {
       drawn.inmate.setIcon(
@@ -773,9 +778,10 @@ export function OperationsMap({
             motionKey("p", track.orderId),
             existing,
             phone,
-            monitoringIntervals.violationSeconds * 1000,
+            INMATE_GLIDE_MS,
             kickMotion,
             [],
+            true,
           );
           existing.setTooltipContent(`${track.inmate.name} · aplicativo`);
           continue;

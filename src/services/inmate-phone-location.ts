@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { findInmateDevice } from "@/lib/inmate-device-auth";
 import { monitoringIntervals } from "@/services/proximity-policy";
 import { freshInmatePhoneFix } from "@/services/inmate-phone-fix";
+import { checkProximityFromInmatePhone } from "@/services/proximity";
 
 type LocationDb = PrismaClient | Prisma.TransactionClient;
 
@@ -83,12 +84,16 @@ export async function recordInmatePhoneLocation(
   });
 
   if (hasFix && input.latitude != null && input.longitude != null) {
-    await db.protectionOrder.updateMany({
+    const orders = await db.protectionOrder.findMany({
       where: {
         inmateId: found.inmate.id,
         isSimulation: false,
         status: "ACTIVE",
       },
+      select: { id: true },
+    });
+    await db.protectionOrder.updateMany({
+      where: { id: { in: orders.map((order) => order.id) } },
       data: {
         lastInmateLatitude: input.latitude,
         lastInmateLongitude: input.longitude,
@@ -96,6 +101,15 @@ export async function recordInmatePhoneLocation(
         lookupStatus: "OK",
       },
     });
+    for (const order of orders) {
+      await checkProximityFromInmatePhone({
+        orderId: order.id,
+        inmateDeviceId: found.id,
+        latitude: input.latitude,
+        longitude: input.longitude,
+        recordedAt,
+      });
+    }
   }
 
   const stored = await db.inmateDevice.findFirst({

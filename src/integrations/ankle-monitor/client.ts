@@ -1,8 +1,12 @@
 import { haversineDistanceMeters } from "@/lib/geo";
 import { findActiveInmatePhoneFix } from "@/repositories/inmate-pairing.repository";
 import { findSimulatedInmateLocation } from "@/repositories/simulated-inmate-location.repository";
-import { freshInmatePhoneFix } from "@/services/inmate-phone-fix";
+import {
+  freshInmatePhoneFix,
+  realInmateLookupSource,
+} from "@/services/inmate-phone-fix";
 
+import { InmateOutOfWindowError } from "./errors";
 import { localizarNoGuardiao } from "./guardiao";
 import { resolveMockInmateLocation } from "./mock-store";
 import type { LocalizarRequest, LocalizarResponse } from "./types";
@@ -53,7 +57,7 @@ function localizarPeloCelular(
 
 /**
  * Simulação (padrão da medida) usa mock.
- * Medida real usa o celular do preso enquanto o ponto estiver fresco e, sem ele, o Guardião.
+ * Medida real com celular pareado usa só o aparelho. Sem esse pareamento, usa o Guardião.
  */
 export async function localizarDetento(
   request: LocalizarRequest,
@@ -66,14 +70,22 @@ export async function localizarDetento(
   }
 
   const phone = await findActiveInmatePhoneFix(request.idDetento);
-  const fresh = phone
-    ? freshInmatePhoneFix({ now: new Date(), ...phone })
-    : null;
-  if (fresh) {
-    console.log("[guardiao] posição do celular do preso — não chama a API", {
+  const now = new Date();
+  const source = realInmateLookupSource(phone, now);
+  if (source === "phone" && phone) {
+    const fresh = freshInmatePhoneFix({ now, ...phone });
+    if (fresh) {
+      console.log("[guardiao] posição do celular do preso — não chama a API", {
+        idDetento: request.idDetento,
+      });
+      return localizarPeloCelular(request, fresh);
+    }
+  }
+  if (source === "phone-unavailable") {
+    console.log("[guardiao] celular do preso sem ponto fresco — não chama a API", {
       idDetento: request.idDetento,
     });
-    return localizarPeloCelular(request, fresh);
+    throw new InmateOutOfWindowError();
   }
 
   return localizarNoGuardiao(request);

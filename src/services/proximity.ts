@@ -1,4 +1,6 @@
 import { databaseNow } from "@/lib/database-clock";
+import { haversineDistanceMeters } from "@/lib/geo";
+import { prisma } from "@/lib/prisma";
 import type { GeofenceState } from "@/generated/prisma/client";
 import {
   AnkleMonitorApiError,
@@ -645,4 +647,78 @@ export async function checkProximityForOrderAsPolice(
     meta,
     source: "POLICE_TEST",
   });
+}
+
+/** O celular do preso compara a posição dele com a última da vítima e pode abrir a violação. */
+export async function checkProximityFromInmatePhone(input: {
+  orderId: string;
+  inmateDeviceId: string;
+  latitude: number;
+  longitude: number;
+  recordedAt: Date;
+}) {
+  const order = await findProtectionOrderById(input.orderId);
+  if (!order || order.status !== "ACTIVE" || order.isSimulation) return null;
+
+  const victim = await prisma.victimLocation.findFirst({
+    where: { protectionOrderId: order.id },
+    orderBy: { recordedAt: "desc" },
+    select: {
+      latitude: true,
+      longitude: true,
+      recordedAt: true,
+      accuracyMeters: true,
+    },
+  });
+  if (!victim) return null;
+
+  const checkedAt = await databaseNow();
+  if (
+    victimFixProblem({
+      accuracyMeters: victim.accuracyMeters,
+      recordedAt: victim.recordedAt,
+      now: checkedAt,
+    })
+  ) {
+    return null;
+  }
+
+  const committed = await commitLockedProximity({
+    orderId: order.id,
+    checkedAt,
+    recordedAt: victim.recordedAt,
+    latitude: victim.latitude,
+    longitude: victim.longitude,
+    accuracyMeters: victim.accuracyMeters ?? undefined,
+    previousClock: previousClockOf(order),
+    nextClock: null,
+    isSimulation: false,
+    source: "INMATE_PHONE",
+    inmateDriven: true,
+    lookup: {
+      kind: "ok",
+      distanceMeters: haversineDistanceMeters(
+        victim.latitude,
+        victim.longitude,
+        input.latitude,
+        input.longitude,
+      ),
+      inmateLatitude: input.latitude,
+      inmateLongitude: input.longitude,
+      externalTimestamp: input.recordedAt,
+    },
+  });
+  await afterCommit({
+    order,
+    actor: { type: "DEVICE", deviceId: input.inmateDeviceId },
+    committed,
+    checkedAt,
+    coords: {
+      latitude: victim.latitude,
+      longitude: victim.longitude,
+      accuracyMeters: victim.accuracyMeters ?? undefined,
+      recordedAt: victim.recordedAt,
+    },
+  });
+  return committed;
 }

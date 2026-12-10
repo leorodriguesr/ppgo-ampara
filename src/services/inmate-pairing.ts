@@ -177,6 +177,33 @@ export async function revokeInmateDeviceAccessService(
   const revoked = await db.$transaction(async (tx) => {
     const devices = await revokeActiveInmateDevices(inmate.id, tx, revokedAt);
     const tokens = await revokePendingInmatePairingTokens(inmate.id, tx);
+    const orders = await tx.protectionOrder.findMany({
+      where: {
+        inmateId: inmate.id,
+        status: "ACTIVE",
+        isSimulation: false,
+      },
+      select: { id: true },
+    });
+    const orderIds = orders.map((order) => order.id);
+    if (orderIds.length > 0) {
+      await tx.alert.updateMany({
+        where: { protectionOrderId: { in: orderIds }, status: "OPEN" },
+        data: { status: "RESOLVED", resolvedAt: revokedAt },
+      });
+      await tx.protectionOrder.updateMany({
+        where: { id: { in: orderIds } },
+        data: {
+          geofenceState: "SAFE",
+          pendingCount: 0,
+          lastDistanceM: null,
+          lastInmateLatitude: null,
+          lastInmateLongitude: null,
+          lastInmateAt: null,
+          lookupStatus: "UNKNOWN",
+        },
+      });
+    }
     return { devices: devices.count, tokens: tokens.count };
   });
 
