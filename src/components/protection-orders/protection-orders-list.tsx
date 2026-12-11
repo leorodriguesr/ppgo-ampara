@@ -251,7 +251,7 @@ export function ProtectionOrdersList() {
               <thead className="ampara-thead text-sm font-semibold">
                 <tr>
                   <th className="py-2.5 pr-4 pl-3 font-semibold">Processo</th>
-                  <th className="py-2.5 pr-4 font-semibold">Vítima</th>
+                  <th className="py-2.5 pr-4 font-semibold">Pessoa assistida</th>
                   <th className="py-2.5 pr-4 font-semibold">Preso</th>
                   <th className="py-2.5 pr-4 font-semibold">Raio de Proteção</th>
                   <th className="py-2.5 pr-4 font-semibold">Status</th>

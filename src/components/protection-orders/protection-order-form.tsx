@@ -319,7 +319,7 @@ export function ProtectionOrderForm({
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="radiusMeters" className="text-[#1B2A41]">
-              Raio da vítima (metros)
+              Raio de Violação (metros)
               <span className="ml-0.5 text-[#C62828]">*</span>
             </Label>
             <Input
@@ -341,7 +341,7 @@ export function ProtectionOrderForm({
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="watchRadiusMeters" className="text-[#1B2A41]">
-              Raio de visualização do policial (metros)
+              Raio de acompanhamento (metros)
               <span className="ml-0.5 text-[#C62828]">*</span>
             </Label>
             <Input
@@ -358,7 +358,7 @@ export function ProtectionOrderForm({
             />
             <p className="text-xs text-[#6B7280]">
               A partir desta distância o Acompanhamento mostra o agressor para a
-              equipe. Precisa ser maior que o raio da vítima. Sugestão: 1000 m.
+              equipe policial. Precisa ser maior que o raio da vítima.
             </p>
           </div>
         </div>
@@ -403,10 +403,6 @@ export function ProtectionOrderForm({
           <span className="space-y-0.5">
             <span className="block text-sm font-medium text-[#1B2A41]">
               Medida de simulação
-            </span>
-            <span className="block text-xs leading-5 text-[#6B7280]">
-              Marcado: usa o simulador do painel. Desmarcado: busca a posição
-              real no Guardião pelo ID da tornozeleira do preso.
             </span>
           </span>
         </label>

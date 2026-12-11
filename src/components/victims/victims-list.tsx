@@ -203,7 +203,7 @@ export function VictimsList() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 data-tone="rose" className="ampara-title text-lg font-semibold text-[#1B2A41]">
-            Vítimas
+            Pessoas assistidas
           </h1>
           <p className="text-sm text-[#6B7280]">
             {result
@@ -217,7 +217,7 @@ export function VictimsList() {
           className="ampara-create cursor-pointer"
         >
           <Plus data-icon="inline-start" />
-          Nova Vítima
+          Pessoa assistida
         </Button>
       </div>
 
@@ -303,8 +303,8 @@ export function VictimsList() {
                             type="button"
                             variant="ghost"
                             size="icon-xs"
-                            aria-label="Editar vítima"
-                            title="Editar vítima"
+                            aria-label="Editar Pessoa Assistida"
+                            title="Editar Pessoa Assistida"
                             className="cursor-pointer text-[#8A6A08] hover:bg-transparent hover:text-[#6E5406] dark:text-[#F0D36A] dark:hover:text-white"
                             onClick={() => void openEdit(victim.id)}
                           >
@@ -315,7 +315,7 @@ export function VictimsList() {
                             )}
                           </Button>
                           <RowDeleteButton
-                            label="Excluir vítima"
+                            label="Excluir Pessoa Assistida"
                             confirmMessage={`Excluir ${victim.fullName}? As medidas ligadas a esta vítima também serão removidas.`}
                             onDelete={() => deleteVictim(victim.id)}
                           />
@@ -404,7 +404,7 @@ export function VictimsList() {
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>
         <DialogContent tone="rose" className="flex max-h-[min(760px,calc(100svh-2rem))] max-w-xl flex-col overflow-hidden">
           <DialogHeader>
-            <DialogTitle tone="rose">Nova vítima</DialogTitle>
+            <DialogTitle tone="rose">Nova Pessoa Assistida</DialogTitle>
             <DialogDescription>
               Preencha os dados cadastrais. O nome é obrigatório.
             </DialogDescription>
@@ -427,7 +427,7 @@ export function VictimsList() {
       <Dialog open={editing !== null} onOpenChange={(open) => !open && setEditing(null)}>
         <DialogContent tone="rose" className="flex max-h-[min(760px,calc(100svh-2rem))] max-w-xl flex-col overflow-hidden">
           <DialogHeader>
-            <DialogTitle tone="rose">Editar vítima</DialogTitle>
+            <DialogTitle tone="rose">Editar Pessoa Assistida</DialogTitle>
             <DialogDescription>
               Atualize os dados cadastrais. O nome é obrigatório.
             </DialogDescription>

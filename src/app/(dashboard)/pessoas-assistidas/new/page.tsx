@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
 
 export default function NewVictimPage() {
-  redirect("/vitimas");
+  redirect("/pessoas-assistidas");
 }

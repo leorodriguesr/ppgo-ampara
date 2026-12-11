@@ -119,7 +119,7 @@ export function VictimForm({
       if (onSuccess) {
         onSuccess(id);
       } else {
-        router.push("/vitimas");
+        router.push("/pessoas-assistidas");
       }
     } catch {
       setError("Falha de comunicação com o servidor");
@@ -133,7 +133,7 @@ export function VictimForm({
       onCancel();
       return;
     }
-    router.push("/vitimas");
+    router.push("/pessoas-assistidas");
   }
 
   return (

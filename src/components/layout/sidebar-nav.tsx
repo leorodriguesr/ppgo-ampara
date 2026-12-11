@@ -126,7 +126,7 @@ const NAV_GROUPS: NavGroup[] = [
     id: "protection",
     label: "Cadastro",
     items: [
-      { href: "/vitimas", label: "Vítimas", icon: UserRound, tone: "sky" },
+      { href: "/pessoas-assistidas", label: "Pessoas assistidas", icon: UserRound, tone: "sky" },
       { href: "/presos", label: "Presos", icon: Users, tone: "indigo" },
       {
         href: "/medidas-protetivas",
